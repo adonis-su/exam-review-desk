@@ -23,8 +23,9 @@ const content = document.querySelector("#content");
 const dialog = document.querySelector("#task-dialog");
 const taskForm = document.querySelector("#task-form");
 const DAY = 86400000;
-const STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
-const ROUND_STORAGE_KEY = STORAGE_KEY + ":rounds";
+const PREVIOUS_STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
+const STORAGE_KEY = "study-desk:review-plan:2026-12:v2";
+const ROUND_STORAGE_KEY = PREVIOUS_STORAGE_KEY + ":rounds";
 const dayMap = new Map(plan.days.map(day => [day.date, day]));
 const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
 const courses = new Map(plan.courses.map(course => [course.id, course]));
@@ -59,20 +60,71 @@ function seed() {
   };
 }
 
+function taskSnapshot(task) {
+  return JSON.stringify([task.date, task.courseId, task.title, task.detail, task.minutes]);
+}
+
+function migrateTasks(items, isTodo) {
+  const { previous, introduced, restDate, restartDate } = plan.revision;
+  const revisedTasks = new Map(seedReference.map(task => [task.id, task]));
+  const result = [];
+  for (const item of items) {
+    const id = isTodo ? item.referenceId : item.id;
+    if (isTodo && item.done) {
+      result.push(item);
+    } else if (previous[id] === taskSnapshot(item)) {
+      const revised = revisedTasks.get(id);
+      if (revised) result.push({ ...item, ...revised, id: item.id });
+    } else {
+      result.push(item.date === restDate ? { ...item, date: restartDate } : item);
+    }
+  }
+  for (const id of introduced) {
+    if (items.some(item => (isTodo ? item.referenceId : item.id) === id)) continue;
+    const task = revisedTasks.get(id);
+    result.push(isTodo ? { ...task, id: "todo-" + id, referenceId: id, done: false } : { ...task });
+  }
+  return result;
+}
+
+function revisePreviousState(value) {
+  const checks = { ...value.checks };
+  const activeVocabulary = rounds["jp-vocabulary"];
+  const vocabularyChecks = activeVocabulary?.checks ?? checks;
+  vocabularyChecks["jp-vocabulary-9"] = false;
+  vocabularyChecks["jp-vocabulary-16"] = false;
+  if (activeVocabulary) saveRounds();
+  return { ...value, tasks: migrateTasks(value.tasks, true), suggestions: migrateTasks(value.suggestions, false), checks };
+}
+
+function readSavedState(key) {
+  const value = JSON.parse(localStorage.getItem(key));
+  if (value && Array.isArray(value.tasks) && Array.isArray(value.suggestions) && value.checks && typeof value.checks === "object") return value;
+  return null;
+}
+
 function readState() {
+  let value;
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return seed();
-    const value = JSON.parse(saved);
-    if (Array.isArray(value.tasks) && Array.isArray(value.suggestions) && value.checks && typeof value.checks === "object") return value;
+    value = readSavedState(STORAGE_KEY);
+    if (value) return value;
+    value = readSavedState(PREVIOUS_STORAGE_KEY);
   } catch {
     storageAvailable = false;
   }
-  return seed();
+  if (!value) return seed();
+
+  const revised = revisePreviousState(value);
+  try {
+    if (roundStorageAvailable) localStorage.setItem(STORAGE_KEY, JSON.stringify(revised));
+  } catch {
+    storageAvailable = false;
+  }
+  return revised;
 }
 
-const state = readState();
 let rounds = readRounds() ?? {};
+const state = readState();
 
 function readRounds() {
   try {
