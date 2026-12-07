@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef0f2">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="description" content="六门期末考试的每日任务、建议计划和逐项复习进度。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="复习工作台">
+  <meta property="og:description" content="六门期末考试的每日任务、建议计划和逐项复习进度。">
+  <title>复习工作台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e7f0fa'/%3E%3Cpath d='M8 11h10M8 16h16M8 21h8M20 21l2 2 4-5' fill='none' stroke='%230566c6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="plan.js"></script>
+  <script defer src="progress.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">跳到主要内容</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <button class="brand" type="button" data-view="plan" aria-label="复习工作台首页">
+        <span class="brand-icon" data-icon="mark" aria-hidden="true"></span>
+        <span><strong>复习工作台</strong><small>STUDY DESK</small></span>
+      </button>
+      <nav id="navigation" class="navigation" aria-label="工作台导航">
+        <button type="button" data-view="plan"><span data-icon="calendar"></span>每日计划</button>
+        <button type="button" data-view="progress"><span data-icon="chart"></span>复习进度</button>
+        <button type="button" data-view="exams"><span data-icon="clock"></span>考试安排</button>
+      </nav>
+      <div class="sidebar-courses">
+        <h2>课程进度</h2>
+        <div id="course-nav"></div>
+      </div>
+      <footer class="sidebar-footer"><span class="status-dot"></span><span id="storage-status">保存于此浏览器</span></footer>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="crumb"><span data-icon="grid"></span><span class="crumb-root">期末复习</span><span class="crumb-divider">/</span><strong id="breadcrumb">每日计划</strong></div>
+        <button class="button primary" type="button" id="header-add"><span data-icon="plus"></span>新增任务</button>
+      </header>
+      <main id="content" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="task-dialog" aria-labelledby="dialog-title">
+    <form id="task-form" class="task-form">
+      <div class="dialog-head">
+        <div><p class="dialog-context" id="dialog-context">我的待办</p><h2 id="dialog-title">新增任务</h2></div>
+        <button type="button" class="icon-button" id="dialog-close" data-icon="x" aria-label="关闭"></button>
+      </div>
+      <div class="form-body">
+        <label>任务名称<input id="task-title" name="title" maxlength="90" required placeholder="例如：AE L4 多元回归"></label>
+        <div class="form-grid">
+          <label>课程<select id="task-course" name="course" required></select></label>
+          <label>日期<input id="task-date" type="date" name="date" required></label>
+        </div>
+        <label>预计用时（分钟）<input id="task-minutes" name="minutes" type="number" min="1" max="1440" step="1" required></label>
+        <label>复习内容<textarea id="task-detail" name="detail" maxlength="600" rows="4" placeholder="记录要复习的章节、文档和题号"></textarea></label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary" id="dialog-cancel">取消</button>
+        <button type="submit" class="button primary">保存任务</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" hidden><span role="status" id="toast-message"></span><button id="toast-action" type="button" hidden>撤销</button></div>
+</body>
+</html>

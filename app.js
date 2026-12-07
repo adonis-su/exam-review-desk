@@ -1,0 +1,540 @@
+"use strict";
+
+const plan = window.REVIEW_PLAN;
+const tracks = window.REVIEW_TRACKS;
+const iconPaths = {
+  mark: '<path d="M4 5h10M4 10h14M4 15h8m1 4 3 3 6-7"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 6 2 2 4-5"/>',
+  chart: '<path d="M4 3v17h17M8 15v-4m5 4V6m5 9V9"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="m13 6 5 5M5 19l4-1L20 7l-4-4L5 14l-1 5Z"/>',
+  trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5m4-5v5"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h1m-1 6h1m-1 6h1"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+};
+
+const content = document.querySelector("#content");
+const dialog = document.querySelector("#task-dialog");
+const taskForm = document.querySelector("#task-form");
+const DAY = 86400000;
+const STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
+const dayMap = new Map(plan.days.map(day => [day.date, day]));
+const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
+const courses = new Map(plan.courses.map(course => [course.id, course]));
+const firstDate = plan.days[0].date;
+const lastDate = plan.days.at(-1).date;
+const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+const labels = { plan: "每日计划", progress: "复习进度", exams: "考试安排" };
+const todayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+const dateParts = todayFormat.formatToParts();
+const datePart = key => dateParts.find(part => part.type === key).value;
+const today = [datePart("year"), datePart("month"), datePart("day")].join("-");
+let selectedDate = today >= firstDate && today <= lastDate ? today : firstDate;
+let selectedCourse = "jp";
+let view = "plan";
+let listMode = "mine";
+let filter = "all";
+let storageAvailable = true;
+let dialogContext = null;
+let toastTimer;
+let undoToast;
+
+const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task, date: day.date })));
+
+function seed() {
+  return {
+    tasks: seedReference.map(task => ({ ...task, id: "todo-" + task.id, referenceId: task.id, done: false })),
+    suggestions: seedReference.map(task => ({ ...task })),
+    checks: {},
+  };
+}
+
+function readState() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return seed();
+    const value = JSON.parse(saved);
+    if (Array.isArray(value.tasks) && Array.isArray(value.suggestions) && value.checks && typeof value.checks === "object") return value;
+  } catch {
+    storageAvailable = false;
+  }
+  return seed();
+}
+
+const state = readState();
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    storageAvailable = true;
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function element(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.flat().filter(child => child != null));
+  return node;
+}
+
+function icon(name) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  node.setAttribute("viewBox", "0 0 24 24");
+  node.setAttribute("fill", "none");
+  node.setAttribute("stroke", "currentColor");
+  node.setAttribute("stroke-width", "1.7");
+  node.setAttribute("stroke-linecap", "round");
+  node.setAttribute("stroke-linejoin", "round");
+  node.setAttribute("aria-hidden", "true");
+  node.innerHTML = iconPaths[name] || "";
+  return node;
+}
+
+function button(label, className, action, glyph, iconOnly = false) {
+  const node = element("button", className, glyph ? icon(glyph) : null, iconOnly ? null : label);
+  node.type = "button";
+  if (iconOnly) {
+    node.setAttribute("aria-label", label);
+    node.title = label;
+  }
+  node.addEventListener("click", action);
+  return node;
+}
+
+function rememberFocus(node, key) {
+  node.dataset.focus = key;
+  return node;
+}
+
+function badge(courseId) {
+  const node = element("span", "course-code", courses.get(courseId)?.abbr || "其他");
+  node.dataset.course = courseId;
+  return node;
+}
+
+function epoch(date) { return Date.parse(date + "T00:00:00Z"); }
+function shift(date, amount) { return new Date(epoch(date) + amount * DAY).toISOString().slice(0, 10); }
+function weekday(date) { return new Date(epoch(date)).getUTCDay(); }
+function month(date) { return Number(date.slice(5, 7)); }
+function dayNumber(date) { return Number(date.slice(8, 10)); }
+function dateShort(date) { return month(date) + "月" + dayNumber(date) + "日"; }
+function dateLong(date) { return dateShort(date) + " · 周" + weekdays[weekday(date)]; }
+function fullDate(date) { return date.slice(0, 4) + "年" + dateShort(date); }
+
+function duration(minutes) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return (hours ? hours + " 小时" : "") + (remainder ? (hours ? " " : "") + remainder + " 分" : hours ? "" : "0 分");
+}
+
+function percent(done, total) { return total ? Math.round(done * 100 / total) : 0; }
+function tasksFor(date, key = "tasks") { return state[key].filter(task => task.date === date); }
+function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
+
+function count(items) {
+  return { done: items.filter(didCheck).length, total: items.length };
+}
+
+function courseCount(id) {
+  return count((tracks[id] || []).flatMap(group => group.items));
+}
+
+function progressBar(result, label) {
+  const bar = element("progress", "progress-bar");
+  bar.max = Math.max(1, result.total);
+  bar.value = result.done;
+  bar.setAttribute("aria-label", label + "，" + result.done + " / " + result.total + " 项");
+  return bar;
+}
+
+function showView(next, courseId) {
+  view = next;
+  if (courseId) selectedCourse = courseId;
+  render();
+  content.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+function chooseDate(date, focusKey) {
+  selectedDate = date;
+  filter = "all";
+  render(focusKey);
+}
+
+function openDate(date) {
+  selectedDate = date;
+  listMode = "mine";
+  filter = "all";
+  showView("plan");
+}
+
+function renderNavigation() {
+  document.querySelector("#breadcrumb").textContent = labels[view];
+  document.querySelector("#header-add").hidden = view !== "plan";
+  document.querySelectorAll("#navigation [data-view]").forEach(node => {
+    if (node.dataset.view === view) node.setAttribute("aria-current", "page");
+    else node.removeAttribute("aria-current");
+  });
+  const nav = document.querySelector("#course-nav");
+  nav.replaceChildren(...plan.courses.map(course => {
+    const result = courseCount(course.id);
+    const node = button("", "course-link", () => showView("progress", course.id));
+    node.append(badge(course.id), element("span", "", course.name), element("span", "pct", percent(result.done, result.total) + "%"));
+    if (view === "progress" && selectedCourse === course.id) node.classList.add("active");
+    return node;
+  }));
+  const status = document.querySelector("#storage-status");
+  status.textContent = storageAvailable ? "保存于此浏览器" : "仅保留在当前页面";
+  status.previousElementSibling.classList.toggle("warn", !storageAvailable);
+}
+
+function heading(title, context) {
+  return element("header", "heading-row", element("div", "", element("h1", "", title)),
+    context ? element("span", "heading-date", context) : null);
+}
+
+function metrics(pairs) {
+  return element("div", "hero-metrics", pairs.map(([label, number]) =>
+    element("div", "hero-metric", element("span", "", label), element("strong", "", String(number)))));
+}
+
+function planHero(tasks) {
+  const exam = examMap.get(selectedDate);
+  const next = plan.exams.find(item => item.date > selectedDate);
+  const day = dayMap.get(selectedDate);
+  const kicker = exam ? "考试日" : day?.budget === 0 ? "休息日" : "期末复习计划";
+  let foot = "全部考试已结束";
+  if (exam) foot = courses.get(exam.courseId).abbr + " " + exam.start + " 开考 · " + exam.cutoff + " 前结束考前复习";
+  else if (next) foot = "距离 " + courses.get(next.courseId).abbr + " 开考 " + Math.round((epoch(next.date) - epoch(selectedDate)) / DAY) + " 天";
+  const done = tasks.filter(task => task.done).length;
+  const planned = tasks.reduce((sum, task) => sum + task.minutes, 0);
+  return element("section", "hero",
+    element("div", "hero-intro", element("div", "hero-kicker", kicker), element("h2", "", dateLong(selectedDate)), element("p", "", foot)),
+    metrics([["待办完成", done + " / " + tasks.length], ["计划用时", duration(planned)], ["复习科目", new Set(tasks.map(task => task.courseId)).size + " 门"]]));
+}
+
+function renderCalendar() {
+  const first = shift(selectedDate, -((weekday(selectedDate) + 6) % 7));
+  const dateRange = Array.from({ length: 7 }, (_, index) => shift(first, index));
+  const last = dateRange.at(-1);
+  const range = month(first) === month(last)
+    ? first.slice(0, 4) + " 年 " + month(first) + " 月"
+    : dateShort(first) + " 至 " + dateShort(last);
+  const previous = rememberFocus(button("上一周", "icon-button", () => chooseDate(shift(selectedDate, -7), "week-before"), "left", true), "week-before");
+  const current = rememberFocus(button("今天", "button ghost", () => chooseDate(today, "week-today")), "week-today");
+  const next = rememberFocus(button("下一周", "icon-button", () => chooseDate(shift(selectedDate, 7), "week-after"), "right", true), "week-after");
+  const days = dateRange.map(date => {
+    const exam = examMap.get(date);
+    const isRest = dayMap.get(date)?.budget === 0;
+    const total = tasksFor(date).length;
+    const tag = exam ? courses.get(exam.courseId).abbr : isRest ? "休" : total ? total + " 项" : "";
+    const node = rememberFocus(button("", "day", () => chooseDate(date, "day-" + date)), "day-" + date);
+    node.setAttribute("aria-label", fullDate(date) + (tag ? "，" + tag : ""));
+    node.setAttribute("aria-pressed", String(date === selectedDate));
+    if (date === today) node.setAttribute("aria-current", "date");
+    node.append(element("small", "", "周" + weekdays[weekday(date)]), element("strong", "", String(dayNumber(date))),
+      element("span", "day-tag" + (exam ? " exam" : isRest ? " rest" : ""), tag));
+    return node;
+  });
+  return element("section", "panel calendar",
+    element("div", "calendar-head", element("h2", "", range), element("div", "calendar-actions", previous, current, next)),
+    element("div", "calendar-days", days));
+}
+
+function selectList(next) {
+  listMode = next;
+  filter = "all";
+  render("tab-" + next);
+}
+
+function tabs(myTasks, suggestions) {
+  const names = [["mine", "我的待办", myTasks.length], ["reference", "建议计划", suggestions.length]];
+  const nodes = names.map(([key, label, total]) => {
+    const tab = rememberFocus(button(label, "tab", () => selectList(key)), "tab-" + key);
+    tab.id = "tab-" + key;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "task-panel");
+    tab.setAttribute("aria-selected", String(key === listMode));
+    tab.tabIndex = key === listMode ? 0 : -1;
+    tab.append(element("span", "count-tag", String(total)));
+    tab.addEventListener("keydown", event => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        selectList(event.key === "Home" ? "mine" : event.key === "End" ? "reference" : key === "mine" ? "reference" : "mine");
+      }
+    });
+    return tab;
+  });
+  const list = element("div", "tabs", nodes);
+  list.setAttribute("role", "tablist");
+  list.setAttribute("aria-label", "待办清单");
+  return list;
+}
+
+function included(task) { return state.tasks.some(item => item.referenceId === task.id); }
+
+function adopt(tasks) {
+  const added = tasks.filter(task => !included(task)).map(task => ({
+    ...task, id: uid(), referenceId: task.id, done: false,
+  }));
+  if (!added.length) return;
+  state.tasks.push(...added);
+  save();
+  listMode = "mine";
+  filter = "all";
+  render("tab-mine");
+  toast("已加入 " + added.length + " 项待办");
+}
+
+function taskRow(task, key) {
+  let marker = element("span", "task-marker", icon("list"));
+  if (key === "tasks") {
+    const checkbox = rememberFocus(element("input", ""), "check-" + task.id);
+    checkbox.type = "checkbox";
+    checkbox.checked = Boolean(task.done);
+    checkbox.setAttribute("aria-label", "标记完成：" + task.title);
+    checkbox.addEventListener("change", () => {
+      task.done = checkbox.checked;
+      save();
+      render("check-" + task.id);
+    });
+    marker = element("label", "check-control", checkbox);
+  }
+  const label = element("div", "task-main", badge(task.courseId), element("h3", "", task.title));
+  const detail = task.detail ? element("p", "", task.detail) : null;
+  const meta = element("div", "task-meta", icon("clock"), duration(task.minutes));
+  const edit = rememberFocus(button("编辑：" + task.title, "icon-button quiet", () => openEditor(key, task), "edit", true), "edit-" + task.id);
+  const remove = button("删除：" + task.title, "icon-button quiet danger", () => deleteTask(key, task), "trash", true);
+  const actions = element("div", "task-actions", edit, remove);
+  if (key === "suggestions") {
+    const add = button(included(task) ? "已加入" : "加入待办", "button ghost", () => adopt([task]));
+    add.disabled = included(task);
+    actions.prepend(add);
+  }
+  return element("li", "task" + (task.done ? " done" : ""), marker, element("div", "task-body", label, detail, meta), actions);
+}
+
+function taskPanel(myTasks, suggestions) {
+  const mine = listMode === "mine";
+  const key = mine ? "tasks" : "suggestions";
+  const source = mine ? myTasks : suggestions;
+  const active = mine && filter !== "all" ? source.filter(task => Boolean(task.done) === (filter === "done")) : source;
+  let tools;
+  if (mine) {
+    const filters = [["all", "全部"], ["open", "待完成"], ["done", "已完成"]].map(([value, label]) => {
+      const node = rememberFocus(button(label, "filter", () => {
+        filter = value;
+        render("filter-" + value);
+      }), "filter-" + value);
+      node.setAttribute("aria-pressed", String(filter === value));
+      return node;
+    });
+    tools = element("div", "task-tools", element("div", "filters", filters), element("p", "", "修改自动保存在此浏览器"));
+  } else {
+    const add = button("补入缺少的建议", "button ghost", () => adopt(suggestions), "plus");
+    add.disabled = suggestions.every(included);
+    tools = element("div", "task-tools", element("p", "", "建议可编辑，再按需加入待办。"), add);
+  }
+  const emptyText = source.length ? "这个筛选下没有任务" : dayMap.get(selectedDate)?.budget === 0 ? "这一天留空" : "这一天还没有任务";
+  const empty = element("div", "empty", element("span", "", icon("list")), element("strong", "", emptyText),
+    !source.length ? button("新增任务", "button ghost", () => openEditor(key), "plus") : null);
+  const list = active.length ? element("ul", "task-list", active.map(task => taskRow(task, key))) : empty;
+  const body = element("div", "", tools, list);
+  body.id = "task-panel";
+  body.setAttribute("role", "tabpanel");
+  body.setAttribute("aria-labelledby", "tab-" + listMode);
+  const note = dayMap.get(selectedDate)?.note;
+  return element("section", "panel tasks",
+    element("div", "panel-head", element("div", "", element("h2", "", "任务清单")),
+      button(mine ? "添加任务" : "新增建议", "button secondary", () => openEditor(key), "plus")),
+    tabs(myTasks, suggestions), body, note ? element("div", "plan-note", icon("info"), note) : null);
+}
+
+function examPreview() {
+  return element("aside", "panel side-panel",
+    element("div", "panel-head", element("h2", "", "考试安排"), button("查看全部", "button ghost", () => showView("exams"))),
+    element("div", "exam-list", plan.exams.map(exam => {
+      const course = courses.get(exam.courseId);
+      const node = button("", "exam-row", () => openDate(exam.date));
+      node.append(badge(course.id), element("span", "", element("strong", "", course.name),
+        element("small", "", dateLong(exam.date))), element("time", "", exam.start));
+      node.setAttribute("aria-label", course.name + "，" + dateLong(exam.date) + " " + exam.start + "，查看当天计划");
+      return node;
+    })));
+}
+
+function planView() {
+  const myTasks = tasksFor(selectedDate);
+  return [
+    heading("每日计划", "2026–27 学年 · 第一学期"),
+    planHero(myTasks),
+    renderCalendar(),
+    element("div", "board", taskPanel(myTasks, tasksFor(selectedDate, "suggestions")), examPreview()),
+  ];
+}
+
+function progressView() {
+  const all = count(Object.values(tracks).flatMap(groups => groups.flatMap(group => group.items)));
+  const course = courses.get(selectedCourse);
+  const result = courseCount(selectedCourse);
+  const courseSwitch = element("div", "course-switch", plan.courses.map(item => {
+    const amount = courseCount(item.id);
+    const node = rememberFocus(button("", "course-tile", () => {
+      selectedCourse = item.id;
+      render("course-" + item.id);
+    }), "course-" + item.id);
+    node.setAttribute("aria-pressed", String(item.id === selectedCourse));
+    node.setAttribute("aria-label", item.name + "，完成 " + percent(amount.done, amount.total) + "%");
+    node.append(badge(item.id), element("span", "tile-label", element("strong", "", percent(amount.done, amount.total) + "%"),
+      amount.done + " / " + amount.total), progressBar(amount, item.name));
+    return node;
+  }));
+  courseSwitch.setAttribute("role", "group");
+  courseSwitch.setAttribute("aria-label", "选择课程");
+  const cards = (tracks[selectedCourse] || []).map(group => {
+    const groupCount = count(group.items);
+    return element("section", "panel track",
+      element("div", "track-head", element("h3", "", group.title), element("small", "", groupCount.done + " / " + groupCount.total + " 项")),
+      progressBar(groupCount, group.title),
+      element("ul", "", group.items.map(item => {
+        const input = rememberFocus(element("input", ""), "track-" + item.id);
+        input.type = "checkbox";
+        input.checked = didCheck(item);
+        input.addEventListener("change", () => {
+          state.checks[item.id] = input.checked;
+          save();
+          render("track-" + item.id);
+        });
+        return element("li", "", element("label", "track-row", input, element("span", "", item.label)));
+      })));
+  });
+  return [
+    heading("复习进度", "按章节、词表和题型追踪"),
+    element("section", "hero", element("div", "hero-intro", element("p", "hero-kicker", "六门课程"),
+      element("h2", "", percent(all.done, all.total) + "%"), element("p", "", "每完成一个知识点或一组练习，就勾选该项。")),
+      metrics([["已完成", all.done + " 项"], ["待完成", (all.total - all.done) + " 项"], ["总项目", all.total + " 项"]])),
+    courseSwitch,
+    element("section", "panel course-progress",
+      element("div", "panel-head", element("div", "", element("h2", "", course.name),
+        element("p", "", "已完成 " + result.done + " / " + result.total + " 项")), element("span", "big-pct", percent(result.done, result.total) + "%")),
+      progressBar(result, course.name + "总进度")),
+    element("div", "track-grid", cards),
+  ];
+}
+
+function examsView() {
+  const cards = plan.exams.map(exam => {
+    const course = courses.get(exam.courseId);
+    return element("article", "panel exam-card", badge(course.id), element("h2", "", course.name),
+      element("p", "exam-date", dateLong(exam.date)), element("p", "exam-time", exam.start + "–" + exam.end),
+      element("p", "cutoff", "考前复习截止 " + exam.cutoff),
+      button("查看当日计划", "button secondary", () => openDate(exam.date), "calendar"));
+  });
+  return [heading("考试安排", "北京时间"), element("div", "exam-grid", cards)];
+}
+
+function render(focusKey) {
+  renderNavigation();
+  const nodes = view === "plan" ? planView() : view === "progress" ? progressView() : examsView();
+  content.replaceChildren(...nodes);
+  if (focusKey) {
+    const target = [...content.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focusKey);
+    (target || content).focus({ preventScroll: true });
+  }
+}
+
+function uid() {
+  return globalThis.crypto?.randomUUID?.() || ("task-" + Date.now() + "-" + Math.random().toString(36).slice(2, 11));
+}
+
+function toast(message, action) {
+  clearTimeout(toastTimer);
+  undoToast = action;
+  document.querySelector("#toast-message").textContent = message;
+  document.querySelector("#toast-action").hidden = !action;
+  document.querySelector("#toast").hidden = false;
+  if (!action) toastTimer = setTimeout(hideToast, 3200);
+}
+
+function hideToast() {
+  document.querySelector("#toast").hidden = true;
+  undoToast = undefined;
+  clearTimeout(toastTimer);
+}
+
+function deleteTask(key, task) {
+  const position = state[key].findIndex(item => item.id === task.id);
+  if (position === -1) return;
+  state[key].splice(position, 1);
+  save();
+  render("tab-" + listMode);
+  toast("任务已删除", () => {
+    state[key].splice(position, 0, task);
+    save();
+    render("tab-" + listMode);
+    toast("已撤销删除");
+  });
+}
+
+function openEditor(key, task) {
+  dialogContext = { key, task };
+  taskForm.reset();
+  document.querySelector("#dialog-context").textContent = key === "tasks" ? "我的待办" : "建议计划";
+  document.querySelector("#dialog-title").textContent = task ? "编辑任务" : "新增任务";
+  taskForm.elements.title.value = task?.title || "";
+  taskForm.elements.course.value = task?.courseId || "ae";
+  taskForm.elements.date.value = task?.date || selectedDate;
+  taskForm.elements.minutes.value = task?.minutes || 30;
+  taskForm.elements.detail.value = task?.detail || "";
+  taskForm.elements.title.setCustomValidity("");
+  dialog.showModal();
+  taskForm.elements.title.focus();
+}
+
+document.querySelectorAll("[data-icon]").forEach(node => node.append(icon(node.dataset.icon)));
+document.querySelectorAll("[data-view]").forEach(node => node.addEventListener("click", () => showView(node.dataset.view)));
+document.querySelector("#header-add").addEventListener("click", () => openEditor(listMode === "mine" ? "tasks" : "suggestions"));
+document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
+document.querySelector("#dialog-cancel").addEventListener("click", () => dialog.close());
+document.querySelector("#toast-action").addEventListener("click", () => { if (undoToast) undoToast(); });
+taskForm.elements.title.addEventListener("input", () => taskForm.elements.title.setCustomValidity(""));
+taskForm.elements.course.append(...plan.courses.map(course => {
+  const option = element("option", "", course.name);
+  option.value = course.id;
+  return option;
+}));
+
+taskForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!dialogContext) return;
+  const { key, task } = dialogContext;
+  const title = taskForm.elements.title.value.trim();
+  if (!title) {
+    taskForm.elements.title.setCustomValidity("请输入任务名称。");
+    taskForm.elements.title.reportValidity();
+    return;
+  }
+  const values = {
+    title, courseId: taskForm.elements.course.value, date: taskForm.elements.date.value,
+    minutes: Number(taskForm.elements.minutes.value), detail: taskForm.elements.detail.value.trim(),
+  };
+  if (task) Object.assign(task, values);
+  else state[key].push({ id: uid(), ...values, ...(key === "tasks" ? { done: false } : {}) });
+  selectedDate = values.date;
+  filter = "all";
+  save();
+  dialog.close();
+  render("tab-" + listMode);
+  toast(task ? "任务已更新" : "任务已添加");
+});
+
+render();
+content.querySelector(".hero")?.classList.add("intro-motion");
