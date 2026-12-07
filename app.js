@@ -24,6 +24,7 @@ const dialog = document.querySelector("#task-dialog");
 const taskForm = document.querySelector("#task-form");
 const DAY = 86400000;
 const STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
+const ROUND_STORAGE_KEY = STORAGE_KEY + ":rounds";
 const dayMap = new Map(plan.days.map(day => [day.date, day]));
 const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
 const courses = new Map(plan.courses.map(course => [course.id, course]));
@@ -32,6 +33,7 @@ const lastDate = plan.days.at(-1).date;
 const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
 const labels = { plan: "每日计划", progress: "复习进度", exams: "考试安排" };
 const todayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+const roundDateFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "numeric", day: "numeric" });
 const dateParts = todayFormat.formatToParts();
 const datePart = key => dateParts.find(part => part.type === key).value;
 const today = [datePart("year"), datePart("month"), datePart("day")].join("-");
@@ -41,9 +43,11 @@ let view = "plan";
 let listMode = "mine";
 let filter = "all";
 let storageAvailable = true;
+let roundStorageAvailable = true;
 let dialogContext = null;
 let toastTimer;
 let undoToast;
+const expandedRoundHistories = new Set();
 
 const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task, date: day.date })));
 
@@ -68,6 +72,18 @@ function readState() {
 }
 
 const state = readState();
+let rounds = readRounds() ?? {};
+
+function readRounds() {
+  try {
+    const value = JSON.parse(localStorage.getItem(ROUND_STORAGE_KEY));
+    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  } catch {
+    roundStorageAvailable = false;
+    return null;
+  }
+  return {};
+}
 
 function save() {
   try {
@@ -75,6 +91,15 @@ function save() {
     storageAvailable = true;
   } catch {
     storageAvailable = false;
+  }
+}
+
+function saveRounds() {
+  try {
+    localStorage.setItem(ROUND_STORAGE_KEY, JSON.stringify(rounds));
+    roundStorageAvailable = true;
+  } catch {
+    roundStorageAvailable = false;
   }
 }
 
@@ -139,12 +164,23 @@ function percent(done, total) { return total ? Math.round(done * 100 / total) : 
 function tasksFor(date, key = "tasks") { return state[key].filter(task => task.date === date); }
 function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
 
-function count(items) {
-  return { done: items.filter(didCheck).length, total: items.length };
+function count(items, isChecked = didCheck) {
+  return { done: items.filter(isChecked).length, total: items.length };
+}
+
+function firstPassCount(groups) {
+  const total = { done: 0, total: 0 };
+  for (const group of groups) {
+    total.total += group.items.length;
+    total.done += group.rounds && rounds[group.id]?.history.length
+      ? group.items.length
+      : count(group.items).done;
+  }
+  return total;
 }
 
 function courseCount(id) {
-  return count((tracks[id] || []).flatMap(group => group.items));
+  return firstPassCount(tracks[id] || []);
 }
 
 function progressBar(result, label) {
@@ -192,8 +228,9 @@ function renderNavigation() {
     return node;
   }));
   const status = document.querySelector("#storage-status");
-  status.textContent = storageAvailable ? "保存于此浏览器" : "仅保留在当前页面";
-  status.previousElementSibling.classList.toggle("warn", !storageAvailable);
+  const fullySaved = storageAvailable && roundStorageAvailable;
+  status.textContent = fullySaved ? "保存于此浏览器" : "部分修改仅保留在当前页面";
+  status.previousElementSibling.classList.toggle("warn", !fullySaved);
 }
 
 function heading(title, context) {
@@ -381,8 +418,98 @@ function planView() {
   ];
 }
 
+function roundLabel(number) {
+  return "第 " + number + " 轮";
+}
+
+function startNextRound(group, displayedRound) {
+  if (roundStorageAvailable) rounds = readRounds() ?? rounds;
+  const active = rounds[group.id];
+  if ((active?.history.length ?? 0) !== displayedRound) {
+    render("track-" + group.items[0].id);
+    return;
+  }
+  const hasCompleted = group.items.length > 0 && group.items.every(
+    active ? item => Boolean(active.checks[item.id]) : didCheck,
+  );
+  if (!hasCompleted) return;
+  const history = [...(active?.history ?? []), {
+    completedOn: new Date().toISOString(),
+    total: group.items.length,
+  }];
+  rounds[group.id] = { history, checks: {} };
+  saveRounds();
+  render("track-" + group.items[0].id);
+  toast(group.title + "已开启" + roundLabel(history.length + 1));
+}
+
+function roundFooter(group, amount, history) {
+  const complete = amount.total > 0 && amount.done === amount.total;
+  const advance = button("开启下一轮", complete ? "button primary" : "button secondary", () => startNextRound(group, history.length));
+  advance.disabled = !complete;
+  const message = element("span", "round-status", complete
+    ? "本轮已完成"
+    : "本轮还剩 " + (amount.total - amount.done) + " 项");
+  const footer = element("div", "round-footer", element("div", "round-actions", message, advance));
+  if (!history.length) return footer;
+
+  const rows = history.map((entry, index) => {
+    const time = element("time", "", roundDateFormat.format(new Date(entry.completedOn)));
+    time.dateTime = entry.completedOn;
+    return element("li", "", element("span", "", roundLabel(index + 1) + " · " + entry.total + " 项全完成"), time);
+  });
+  const details = element("details", "round-history",
+    element("summary", "", "往轮记录 · " + history.length + " 轮"), element("ul", "", rows));
+  details.open = expandedRoundHistories.has(group.id);
+  details.addEventListener("toggle", () => {
+    if (details.open) expandedRoundHistories.add(group.id);
+    else expandedRoundHistories.delete(group.id);
+  });
+  footer.append(details);
+  return footer;
+}
+
+function trackCard(group) {
+  const active = group.rounds ? rounds[group.id] : undefined;
+  const history = active?.history ?? [];
+  const number = group.rounds ? roundLabel(history.length + 1) : "";
+  const checks = active?.checks ?? state.checks;
+  const isChecked = active ? item => Boolean(checks[item.id]) : didCheck;
+  const groupCount = count(group.items, isChecked);
+  const title = element("h3", "", group.title);
+  title.id = "heading-" + group.id;
+  const card = element("section", "panel track",
+    element("div", "track-head", element("div", "track-title", title, number ? element("span", "round-badge", number) : null),
+      element("small", "", groupCount.done + " / " + groupCount.total + " 项")),
+    progressBar(groupCount, number ? group.title + " " + number : group.title),
+    element("ul", "", group.items.map(item => {
+      const input = rememberFocus(element("input", ""), "track-" + item.id);
+      input.type = "checkbox";
+      input.checked = isChecked(item);
+      input.addEventListener("change", () => {
+        const focusKey = "track-" + item.id;
+        if (group.rounds && roundStorageAvailable) rounds = readRounds() ?? rounds;
+        const current = group.rounds ? rounds[group.id] : undefined;
+        if ((current?.history.length ?? 0) === history.length) {
+          if (current) {
+            current.checks[item.id] = input.checked;
+            saveRounds();
+          } else {
+            state.checks[item.id] = input.checked;
+            save();
+          }
+        }
+        render(focusKey);
+      });
+      return element("li", "", element("label", "track-row", input, element("span", "", item.label)));
+    })),
+    group.rounds ? roundFooter(group, groupCount, history) : null);
+  card.setAttribute("aria-labelledby", title.id);
+  return card;
+}
+
 function progressView() {
-  const all = count(Object.values(tracks).flatMap(groups => groups.flatMap(group => group.items)));
+  const all = firstPassCount(Object.values(tracks).flat());
   const course = courses.get(selectedCourse);
   const result = courseCount(selectedCourse);
   const courseSwitch = element("div", "course-switch", plan.courses.map(item => {
@@ -399,27 +526,11 @@ function progressView() {
   }));
   courseSwitch.setAttribute("role", "group");
   courseSwitch.setAttribute("aria-label", "选择课程");
-  const cards = (tracks[selectedCourse] || []).map(group => {
-    const groupCount = count(group.items);
-    return element("section", "panel track",
-      element("div", "track-head", element("h3", "", group.title), element("small", "", groupCount.done + " / " + groupCount.total + " 项")),
-      progressBar(groupCount, group.title),
-      element("ul", "", group.items.map(item => {
-        const input = rememberFocus(element("input", ""), "track-" + item.id);
-        input.type = "checkbox";
-        input.checked = didCheck(item);
-        input.addEventListener("change", () => {
-          state.checks[item.id] = input.checked;
-          save();
-          render("track-" + item.id);
-        });
-        return element("li", "", element("label", "track-row", input, element("span", "", item.label)));
-      })));
-  });
+  const cards = (tracks[selectedCourse] || []).map(trackCard);
   return [
     heading("复习进度", "按章节、词表和题型追踪"),
     element("section", "hero", element("div", "hero-intro", element("p", "hero-kicker", "六门课程"),
-      element("h2", "", percent(all.done, all.total) + "%"), element("p", "", "每完成一个知识点或一组练习，就勾选该项。")),
+      element("h2", "", percent(all.done, all.total) + "%"), element("p", "", "总进度汇总首轮和常规项目。后续背诵轮次在各卡片中单独记录。")),
       metrics([["已完成", all.done + " 项"], ["待完成", (all.total - all.done) + " 项"], ["总项目", all.total + " 项"]])),
     courseSwitch,
     element("section", "panel course-progress",
@@ -505,6 +616,12 @@ document.querySelector("#header-add").addEventListener("click", () => openEditor
 document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
 document.querySelector("#dialog-cancel").addEventListener("click", () => dialog.close());
 document.querySelector("#toast-action").addEventListener("click", () => { if (undoToast) undoToast(); });
+window.addEventListener("storage", event => {
+  if (event.key !== ROUND_STORAGE_KEY || !roundStorageAvailable) return;
+  rounds = readRounds() ?? rounds;
+  if (view === "progress") render(document.activeElement?.dataset.focus);
+  else renderNavigation();
+});
 taskForm.elements.title.addEventListener("input", () => taskForm.elements.title.setCustomValidity(""));
 taskForm.elements.course.append(...plan.courses.map(course => {
   const option = element("option", "", course.name);

@@ -43,17 +43,17 @@
       ]],
     ],
     jp: [
-      ['lessons', '第 9–16 课课文与语法', lessons('复看课文例句，复述该课句型')],
+      ['lessons', '第 9–16 课课文与语法', lessons('复看课文例句，复述该课句型'), true],
       ['vocabulary', '单词与字形', [
         ...lessons('抽背单词，中日双向互写'),
         ['writing', '混合完成汉字与平假名互写 20 题'],
-      ]],
+      ], true],
       ['te', '动词て形', [
         ['godan', '一类动词｜按词尾回顾促音、拨音和イ音变化'],
         ['ichidan', '二类动词｜去 る 接 て'],
         ['irregular', '三类动词｜する、来る，另练 行く 的例外'],
         ['mixed', '乱序闭卷完成 30 题并重做错题'],
-      ]],
+      ], true],
       ['time', '时间、日期与数量', [
         ['clock', '时刻与分秒｜练习易读错的时分'],
         ['dates', '日期、星期、月份、节日表达'],
@@ -61,7 +61,12 @@
         ['frequency', '一周／一月几次与频率副词'],
         ['counters', '人数、件数及常用量词'],
         ['set', '时间日期专项 25 题'],
-      ]],
+      ], true],
+      ['essay', '《我的朋友》作文背诵', [
+        ['outline', '回忆《我的朋友》的段落提纲', false, 'jp-writing-outline'],
+        ['recite', '熟背《我的朋友》全文', false, 'jp-writing-recite'],
+        ['dictation', '闭卷默写《我的朋友》并订正', false, 'jp-writing-dictation'],
+      ], true],
       ['particles', '助词与双向翻译', [
         ['particles', '助词乱序填空 30 题'],
         ['cn-ja', '中译日｜按课文句型独立写句'],
@@ -76,9 +81,6 @@
       ['writing', '作文与考前复习', [
         ['oral', '独立口试已考完', true],
         ['draft', '《我的朋友》已有稿件', true],
-        ['outline', '回忆《我的朋友》的段落提纲'],
-        ['recite', '熟背《我的朋友》全文'],
-        ['dictation', '闭卷默写《我的朋友》并订正'],
         ['exam', '考前完成一轮听力、书写、翻译及阅读混练'],
       ]],
     ],
@@ -113,22 +115,22 @@
         ['4-5', '4.5｜系统质量'],
         ['4-6', '4.6｜问责与控制'],
         ['4-7', '4.7｜生活质量'],
-      ]],
+      ], true],
       ['infra-lo', 'Ch5 案例细项', [
         ['5-2', '5.2｜IT 基础设施组成'],
         ['5-5', '5.5｜虚拟化与云计算'],
         ['5-9', '5.9｜IT 基础设施管理挑战'],
-      ]],
+      ], true],
       ['commerce-lo', 'Ch10 案例细项', [
         ['10-3', '10.3｜数字市场与数字商品'],
         ['10-4', '10.4｜电子商务类型与商业模式'],
         ['10-5', '10.5｜电子商务收入模式'],
-      ]],
+      ], true],
       ['ai-lo', 'Ch11 案例细项', [
         ['11-1', '11.1｜人工智能'],
         ['11-2', '11.2｜机器学习'],
         ['11-10', '11.10｜专家系统'],
-      ]],
+      ], true],
       ['exam', '闭卷背诵与模拟', [
         ['recite', '闭卷复述四章案例框架'],
         ['mcq', '做 20 道混合选择题并订正'],
@@ -153,15 +155,15 @@
         ['13', 'Ch13｜译文质量检查'],
       ]],
       ['business', 'Formal & Informal 与 Business List', [
-        ['register', 'Formal & Informal English_engVidFile｜已背一轮', true],
-        ['1-10', 'Business List 1–10｜已背', true],
-        ['11-20', 'Business List 11–20｜已背', true],
-        ['21-30', 'Business List 21–30｜已背', true],
+        ['register', 'Formal & Informal English_engVidFile', true],
+        ['1-10', 'Business List 1–10', true],
+        ['11-20', 'Business List 11–20', true],
+        ['21-30', 'Business List 21–30', true],
         ['31-47', 'Business List 31–47'],
         ['48-64', 'Business List 48–64'],
         ['65-80', 'Business List 65–80'],
         ['redo', '混抽 Formal & Informal 和 Business List 的错项'],
-      ]],
+      ], true],
       ['proper', 'Proper Name 译名表', [
         ['1-7', 'Proper Name 1–7'],
         ['8-14', 'Proper Name 8–14'],
@@ -170,7 +172,7 @@
         ['51-68', 'Proper Name 51–68'],
         ['69-87', 'Proper Name 69–87'],
         ['redo', '按中译英、英译中交叉抽查专名'],
-      ]],
+      ], true],
       ['contracts', '商务合同常用表达', [
         ['1-upper-left', 'List 1｜左栏上半'],
         ['1-lower-left', 'List 1｜左栏下半'],
@@ -182,7 +184,7 @@
         ['3-save', 'List 3｜save 到末尾'],
         ['4-ji', 'List 4｜即 到 系'],
         ['4-yu', 'List 4｜于 到末尾'],
-      ]],
+      ], true],
       ['exam', '题型与限时练习', [
         ['sentences', 'Part 1｜完成一组双向句译'],
         ['advertisement', 'Part 2｜完成一篇广告英译中'],
@@ -246,7 +248,7 @@
         ['10', 'Ch10｜测量误差'],
         ['11', 'Ch11｜量表与老师给的原题'],
         ['13', 'Ch13｜数据编辑、编码与检查'],
-      ]],
+      ], true],
       ['part-b', 'Part B 简答背诵', [
         ['2', 'LO 02-02｜研究过程各阶段的任务'],
         ['4', 'LO 04-02｜变量关系的类型'],
@@ -257,7 +259,7 @@
         ['11', 'LO 11-03｜评定、排序、分类量表，重点练求和评定'],
         ['13', 'LO 13-03｜数据编辑保证完整、准确和正确编码'],
         ['redo', '闭卷写五道简答并订正遗漏关键词'],
-      ]],
+      ], true],
       ['part-c', 'Part C 情境应用', [
         ['1', 'LO 01-02｜用专业研究术语解释题干'],
         ['5-1', 'LO 05-03｜区分样本有效性的准确与精确'],
@@ -277,13 +279,14 @@
 
   window.REVIEW_TRACKS = Object.fromEntries(Object.entries(topics).map(([courseId, groups]) => [
     courseId,
-    groups.map(([groupKey, title, entries]) => {
+    groups.map(([groupKey, title, entries, rounds]) => {
       const id = courseId + '-' + groupKey;
       return {
         id,
         title,
-        items: entries.map(([key, label, done]) => ({
-          id: id + '-' + key, label, ...(done ? { done: true } : {}),
+        ...(rounds ? { rounds: true } : {}),
+        items: entries.map(([key, label, done, itemId]) => ({
+          id: itemId ?? id + '-' + key, label, ...(done ? { done: true } : {}),
         })),
       };
     }),
