@@ -81,7 +81,7 @@ function seed() {
     tasks: seedReference.map(seedTodo),
     suggestions: seedReference.map(task => ({ ...task })),
     checks: {},
-    ...(nextRevision ? { replannedFrom: nextRevision.startDate } : {}),
+    ...(nextRevision ? { replannedFrom: nextRevision.startDate, carriedWorkReconciled: nextRevision.startDate } : {}),
   };
 }
 
@@ -173,7 +173,7 @@ function vocabularyScope(task) {
 }
 
 function alternateCarriedWork(tasks) {
-  const carried = tasks.filter(task => task.date === nextRevision.startDate && task.carriedFrom === carryFrom && !task.referenceId);
+  const carried = tasks.filter(task => task.date === nextRevision.startDate && task.carriedFrom === carryFrom);
   const ct = carried.filter(task => task.courseId === "ct").map(vocabularyScope);
   const formal = /\bformal\s*(?:&|and)\s*informal\b/i;
   const business = /\bbusiness\s*list\s*1\s*[-–—~至到]\s*50\b/i;
@@ -181,19 +181,16 @@ function alternateCarriedWork(tasks) {
   const ctScope = ctReference ? vocabularyScope(ctReference) : "";
   return {
     ctCovered: formal.test(ctScope) && business.test(ctScope) && ct.some(item => formal.test(item)) && ct.some(item => business.test(item)),
-    jpVocabularyCovered: carried.some(task => task.courseId === "jp" && /第\s*9\s*课.{0,12}(?:单词|词汇)/u.test(vocabularyScope(task))),
+    jpVocabularyCovered: carried.some(task => task.courseId === "jp" && /第\s*9\s*课.{0,12}(?:单词|词汇)/u.test(task.title.normalize("NFKC"))),
   };
 }
 
 function replanList(items, isTodo) {
-  const { startDate, previous, withCarriedVocabulary } = nextRevision;
+  const { startDate, previous } = nextRevision;
   const getReferenceId = item => isTodo ? item.referenceId : item.id;
   const replacements = isTodo ? carriedReplacements(items) : new Map();
   const covered = new Set([...replacements.values()].map(item => item.id));
   const existingIds = new Set(items.map(getReferenceId));
-  const { ctCovered, jpVocabularyCovered } = isTodo ? alternateCarriedWork(items) : {};
-  if (ctCovered) covered.add(startDate + "-ct");
-
   const result = [];
   for (const item of items) {
     const referenceId = getReferenceId(item);
@@ -211,8 +208,7 @@ function replanList(items, isTodo) {
       if (item.timer) result.push(item);
       continue;
     }
-    const alternate = jpVocabularyCovered && referenceId === startDate + "-jp" ? withCarriedVocabulary : null;
-    result.push({ ...item, ...revised, ...alternate, id: item.id });
+    result.push({ ...item, ...revised, id: item.id });
   }
   for (const revised of seedReference) {
     if (revised.date < startDate || Object.hasOwn(previous, revised.id) || existingIds.has(revised.id)) continue;
@@ -221,14 +217,34 @@ function replanList(items, isTodo) {
   return result;
 }
 
+function reconcileCarriedWork(value) {
+  const { startDate, withCarriedVocabulary } = nextRevision;
+  if (value.carriedWorkReconciled === startDate) return value;
+  const { ctCovered, jpVocabularyCovered } = alternateCarriedWork(value.tasks);
+  const tasks = [];
+  for (const item of value.tasks) {
+    const stock = seedById.get(item.referenceId);
+    const isUnchangedStock = item.date === startDate && !item.carriedFrom && !item.done && stock
+      && taskSnapshot(item) === taskSnapshot(stock);
+    if (isUnchangedStock && ctCovered && item.courseId === "ct" && !item.timer) continue;
+    if (isUnchangedStock && jpVocabularyCovered && item.courseId === "jp") {
+      tasks.push({ ...item, ...withCarriedVocabulary });
+      continue;
+    }
+    tasks.push(item);
+  }
+  return { ...value, tasks, carriedWorkReconciled: startDate };
+}
+
 function applyPlanRevision(value) {
-  if (!nextRevision || value.replannedFrom === nextRevision.startDate) return value;
-  return {
+  if (!nextRevision) return value;
+  if (value.replannedFrom === nextRevision.startDate) return reconcileCarriedWork(value);
+  return reconcileCarriedWork({
     ...value,
     tasks: replanList(value.tasks, true),
     suggestions: replanList(value.suggestions, false),
     replannedFrom: nextRevision.startDate,
-  };
+  });
 }
 
 function readState() {
