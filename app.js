@@ -12,6 +12,9 @@ const iconPaths = {
   play: '<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M9 5v14m6-14v14" stroke-width="2.8"/>',
   settings: '<path d="M4 7h16M4 17h16M8 5v4m8 6v4"/>',
+  expand: '<path d="M14 4h6v6m0-6-6 6M10 20H4v-6m0 6 6-6"/>',
+  window: '<rect x="3" y="4" width="18" height="16" rx="3"/><rect x="11" y="11" width="6" height="5" rx="1"/>',
+  collapse: '<path d="M20 4v6h-6m6-6-6 6M4 20v-6h6m-6 6 6-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="m13 6 5 5M5 19l4-1L20 7l-4-4L5 14l-1 5Z"/>',
   trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5m4-5v5"/>',
@@ -162,6 +165,14 @@ function readState() {
 
 let rounds = readRounds() ?? {};
 const state = readState();
+const focusClock = window.createReviewFocusClock({
+  element, button, icon, findTask: findTodo,
+  toggleTask: id => toggleTimer(id, null),
+  completeTask: id => setTaskDone(id, true, null),
+  restoreFocus: id => focusContentControl("timer-expand-" + id),
+  formatCompletion: time => completionFormat.format(new Date(time)),
+  notify: toast,
+});
 
 function readRounds() {
   try {
@@ -436,7 +447,7 @@ function findTodo(id) {
   return state.tasks.find(task => task.id === id);
 }
 
-function toggleTimer(id) {
+function toggleTimer(id, focusKey = "timer-toggle-" + id) {
   refreshState();
   const task = findTodo(id);
   if (!task || task.done) return;
@@ -450,17 +461,17 @@ function toggleTimer(id) {
     task.timer = timers.start(task.timer, now);
   }
   save();
-  render("timer-toggle-" + id);
+  render(focusKey);
 }
 
-function setTaskDone(id, done) {
+function setTaskDone(id, done, focusKey = "check-" + id) {
   refreshState();
   const task = findTodo(id);
   if (!task || Boolean(task.done) === done) return;
   task.done = done;
   task.timer = done ? timers.finish(task.timer) : timers.reopen(task.timer);
   save();
-  render("check-" + id);
+  render(focusKey);
 }
 
 function renderTimerValues(widget, now) {
@@ -485,15 +496,17 @@ function updateClocks() {
     const clock = timers.formatClock(total);
     if (dailyClock.value.textContent !== clock) dailyClock.value.textContent = clock;
   }
+  focusClock.update(now);
 }
 
 function taskClock(task) {
   const running = task.timer?.startedAt != null;
   const value = element("strong", "timer-value");
   const mode = element("small", "timer-mode");
-  const face = element("span", "timer-face", icon("clock"), value, mode);
-  face.setAttribute("role", "timer");
-  face.setAttribute("aria-label", task.title + "计时");
+  const face = rememberFocus(button("放大计时：" + task.title, "timer-face timer-expand",
+    () => focusClock.show(task.id), "expand", true), "timer-expand-" + task.id);
+  face.append(value, mode);
+  value.setAttribute("role", "timer");
   const controls = task.done ? null : element("div", "timer-controls",
     rememberFocus(button((running ? "暂停计时：" : "开始计时：") + task.title, "icon-button quiet timer-toggle",
       () => toggleTimer(task.id), running ? "pause" : "play", true), "timer-toggle-" + task.id),
@@ -728,6 +741,11 @@ function examsView() {
   return [heading("考试安排", "北京时间"), element("div", "exam-grid", cards)];
 }
 
+function focusContentControl(focusKey) {
+  const target = [...content.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focusKey);
+  (target || content).focus({ preventScroll: true });
+}
+
 function render(focusKey) {
   runningClocks.length = 0;
   dailyClock = null;
@@ -735,10 +753,7 @@ function render(focusKey) {
   const nodes = view === "plan" ? planView() : view === "progress" ? progressView() : examsView();
   content.replaceChildren(...nodes);
   updateClocks();
-  if (focusKey) {
-    const target = [...content.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focusKey);
-    (target || content).focus({ preventScroll: true });
-  }
+  if (focusKey) focusContentControl(focusKey);
 }
 
 function uid() {
@@ -886,6 +901,6 @@ taskForm.addEventListener("submit", event => {
 render();
 content.querySelector(".hero")?.classList.add("intro-motion");
 setInterval(() => {
-  if (!document.hidden && (runningClocks.length || dailyClock?.tasks.some(task => task.timer?.startedAt != null))) updateClocks();
+  if (!document.hidden && (focusClock.visibleInPage || runningClocks.length || dailyClock?.tasks.some(task => task.timer?.startedAt != null))) updateClocks();
 }, 250);
 document.addEventListener("visibilitychange", updateClocks);
