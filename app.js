@@ -70,17 +70,30 @@ const expandedRoundHistories = new Set();
 
 const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task, date: day.date })));
 const seedById = new Map(seedReference.map(task => [task.id, task]));
+const nextRevision = plan.nextRevision;
+
+function seedTodo(task) {
+  return { ...task, id: "todo-" + task.id, referenceId: task.id, done: false };
+}
 
 function seed() {
   return {
-    tasks: seedReference.map(task => ({ ...task, id: "todo-" + task.id, referenceId: task.id, done: false })),
+    tasks: seedReference.map(seedTodo),
     suggestions: seedReference.map(task => ({ ...task })),
     checks: {},
+    ...(nextRevision ? { replannedFrom: nextRevision.startDate } : {}),
   };
 }
 
 function taskSnapshot(task) {
   return JSON.stringify([task.date, task.courseId, task.title, task.detail, task.minutes]);
+}
+
+function earlierSeed(id) {
+  const snapshot = nextRevision?.previous[id];
+  if (!snapshot) return seedById.get(id);
+  const [date, courseId, title, detail, minutes] = JSON.parse(snapshot);
+  return { id, date, courseId, title, detail, minutes };
 }
 
 function migrateTasks(items, isTodo) {
@@ -91,7 +104,7 @@ function migrateTasks(items, isTodo) {
     if (isTodo && item.done) {
       result.push(item);
     } else if (previous[id] === taskSnapshot(item)) {
-      const revised = seedById.get(id);
+      const revised = earlierSeed(id);
       if (revised) result.push({ ...item, ...revised, id: item.id });
     } else {
       result.push(item.date === restDate ? { ...item, date: restartDate } : item);
@@ -99,8 +112,8 @@ function migrateTasks(items, isTodo) {
   }
   for (const id of introduced) {
     if (items.some(item => (isTodo ? item.referenceId : item.id) === id)) continue;
-    const task = seedById.get(id);
-    result.push(isTodo ? { ...task, id: "todo-" + id, referenceId: id, done: false } : { ...task });
+    const task = earlierSeed(id);
+    result.push(isTodo ? seedTodo(task) : { ...task });
   }
   return result;
 }
@@ -123,7 +136,7 @@ function readSavedState(key) {
 
 function conciseTask(task, referenceId) {
   const original = plan.previousDetails?.[referenceId];
-  const concise = seedById.get(referenceId);
+  const concise = earlierSeed(referenceId);
   if (!concise || task.detail !== original || !Object.hasOwn(plan.previousDetails ?? {}, referenceId)) return task;
   return { ...task, detail: concise.detail };
 }
@@ -139,27 +152,105 @@ function updateTaskPlan(value) {
   };
 }
 
+function matchesEarlierPlan(task, referenceId, originalDate = task.date) {
+  return nextRevision.previous[referenceId] === taskSnapshot({ ...task, date: originalDate });
+}
+
+function carriedReplacements(tasks) {
+  const replacements = new Map();
+  for (const task of tasks) {
+    const revised = seedById.get(nextRevision.carried[task.referenceId]);
+    if (revised && task.date === revised.date && task.carriedFrom === carryFrom
+        && matchesEarlierPlan(task, task.referenceId, task.carriedFrom)) {
+      replacements.set(task.id, revised);
+    }
+  }
+  return replacements;
+}
+
+function vocabularyScope(task) {
+  return `${task.title} ${task.detail ?? ""}`.normalize("NFKC");
+}
+
+function alternateCarriedWork(tasks) {
+  const carried = tasks.filter(task => task.date === nextRevision.startDate && task.carriedFrom === carryFrom && !task.referenceId);
+  const ct = carried.filter(task => task.courseId === "ct").map(vocabularyScope);
+  const formal = /\bformal\s*(?:&|and)\s*informal\b/i;
+  const business = /\bbusiness\s*list\s*1\s*[-–—~至到]\s*50\b/i;
+  const ctReference = seedById.get(nextRevision.startDate + "-ct");
+  const ctScope = ctReference ? vocabularyScope(ctReference) : "";
+  return {
+    ctCovered: formal.test(ctScope) && business.test(ctScope) && ct.some(item => formal.test(item)) && ct.some(item => business.test(item)),
+    jpVocabularyCovered: carried.some(task => task.courseId === "jp" && /第\s*9\s*课.{0,12}(?:单词|词汇)/u.test(vocabularyScope(task))),
+  };
+}
+
+function replanList(items, isTodo) {
+  const { startDate, previous, withCarriedVocabulary } = nextRevision;
+  const getReferenceId = item => isTodo ? item.referenceId : item.id;
+  const replacements = isTodo ? carriedReplacements(items) : new Map();
+  const covered = new Set([...replacements.values()].map(item => item.id));
+  const existingIds = new Set(items.map(getReferenceId));
+  const { ctCovered, jpVocabularyCovered } = isTodo ? alternateCarriedWork(items) : {};
+  if (ctCovered) covered.add(startDate + "-ct");
+
+  const result = [];
+  for (const item of items) {
+    const referenceId = getReferenceId(item);
+    const replacement = replacements.get(item.id);
+    if (replacement && !item.done) {
+      result.push({ ...item, ...replacement, id: item.id, referenceId: replacement.id });
+      continue;
+    }
+    if (item.date < startDate || item.done || !matchesEarlierPlan(item, referenceId)) {
+      result.push(item);
+      continue;
+    }
+    const revised = seedById.get(referenceId);
+    if (covered.has(referenceId) || !revised) {
+      if (item.timer) result.push(item);
+      continue;
+    }
+    const alternate = jpVocabularyCovered && referenceId === startDate + "-jp" ? withCarriedVocabulary : null;
+    result.push({ ...item, ...revised, ...alternate, id: item.id });
+  }
+  for (const revised of seedReference) {
+    if (revised.date < startDate || Object.hasOwn(previous, revised.id) || existingIds.has(revised.id)) continue;
+    result.push(isTodo ? seedTodo(revised) : { ...revised });
+  }
+  return result;
+}
+
+function applyPlanRevision(value) {
+  if (!nextRevision || value.replannedFrom === nextRevision.startDate) return value;
+  return {
+    ...value,
+    tasks: replanList(value.tasks, true),
+    suggestions: replanList(value.suggestions, false),
+    replannedFrom: nextRevision.startDate,
+  };
+}
+
 function readState() {
   let value;
+  let alreadyRolledOver = false;
   try {
     value = readSavedState(STORAGE_KEY);
-    if (value) return value;
-    value = readSavedState(BEFORE_TIMERS_KEY);
-    if (!value) {
-      const legacy = readSavedState(PREVIOUS_STORAGE_KEY);
-      if (legacy) value = revisePreviousState(legacy);
+    alreadyRolledOver = Boolean(value);
+    if (!alreadyRolledOver) {
+      value = readSavedState(BEFORE_TIMERS_KEY);
+      if (!value) {
+        const legacy = readSavedState(PREVIOUS_STORAGE_KEY);
+        if (legacy) value = revisePreviousState(legacy);
+      }
     }
   } catch {
     storageAvailable = false;
   }
   if (!value) return seed();
 
-  const revised = updateTaskPlan(value);
-  try {
-    if (roundStorageAvailable) localStorage.setItem(STORAGE_KEY, JSON.stringify(revised));
-  } catch {
-    storageAvailable = false;
-  }
+  const revised = applyPlanRevision(alreadyRolledOver ? value : updateTaskPlan(value));
+  if (roundStorageAvailable && revised !== value) writeState(revised);
   return revised;
 }
 
@@ -185,20 +276,25 @@ function readRounds() {
   return {};
 }
 
-function save() {
+function writeState(value) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     storageAvailable = true;
   } catch {
     storageAvailable = false;
   }
 }
 
+function save() { writeState(state); }
+
 function refreshState() {
   if (!storageAvailable) return;
   try {
     const latest = readSavedState(STORAGE_KEY);
-    if (latest) Object.assign(state, latest);
+    if (!latest) return;
+    const revised = applyPlanRevision(latest);
+    if (roundStorageAvailable && revised !== latest) writeState(revised);
+    Object.assign(state, revised);
   } catch {
     storageAvailable = false;
   }
@@ -267,9 +363,18 @@ function fullDate(date) { return date.slice(0, 4) + "年" + dateShort(date); }
 function percent(done, total) { return total ? Math.round(done * 100 / total) : 0; }
 function tasksFor(date, key = "tasks") {
   const tasks = state[key].filter(task => task.date === date);
-  if (date === carryTo) tasks.sort((a, b) =>
-    Number(b.carriedFrom === carryFrom) - Number(a.carriedFrom === carryFrom)
-    || todayCourseOrder.indexOf(a.courseId) - todayCourseOrder.indexOf(b.courseId));
+  if (date === carryTo) {
+    return tasks.sort((a, b) =>
+      Number(b.carriedFrom === carryFrom) - Number(a.carriedFrom === carryFrom)
+      || todayCourseOrder.indexOf(a.courseId) - todayCourseOrder.indexOf(b.courseId));
+  }
+  if (nextRevision && date >= nextRevision.startDate) {
+    const order = new Map(dayMap.get(date)?.tasks.map((task, index) => [task.id, index]));
+    const position = task => order.get(key === "tasks" ? task.referenceId : task.id);
+    const planned = tasks.filter(task => position(task) != null).sort((a, b) => position(a) - position(b));
+    let next = 0;
+    return tasks.map(task => position(task) == null ? task : planned[next++]);
+  }
   return tasks;
 }
 function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
@@ -427,7 +532,12 @@ function tabs(myTasks, suggestions) {
   return list;
 }
 
-function included(task) { return state.tasks.some(item => item.referenceId === task.id); }
+function included(task) {
+  return state.tasks.some(item => item.referenceId === task.id
+    || (item.done && item.date === task.date && item.carriedFrom === carryFrom
+      && nextRevision?.carried[item.referenceId] === task.id
+      && matchesEarlierPlan(item, item.referenceId, item.carriedFrom)));
+}
 
 function adopt(tasks) {
   refreshState();
