@@ -347,9 +347,9 @@ dialog::backdrop { background: #0c20347d; }
 .toast {
   position: fixed; z-index: 30; inset: auto 16px 16px auto; display: flex; gap: 10px; align-items: center;
   max-width: calc(100vw - 32px); padding: 8px 12px; min-height: 46px; border-radius: 8px;
-  box-shadow: 0 8px 28px #0e223940; background: #12263d; color: #f0f8fd; font-size: 14px;
+  box-shadow: 0 8px 28px #0e223940; background: #12263d; color: #f0f8fd; font-size: 14px; pointer-events: none;
 }
-.toast button { border: 0; background: transparent; color: #a4ece3; min-height: 40px; font-weight: 700; padding: 4px 10px; }
+.toast button { border: 0; background: transparent; color: #a4ece3; min-height: 40px; font-weight: 700; padding: 4px 10px; pointer-events: auto; }
 .toast button:hover { background: #25435b; border-radius: 5px; }
 .toast button:focus-visible { outline-color: #a4ece3; }
 
