@@ -2,12 +2,16 @@
 
 const plan = window.REVIEW_PLAN;
 const tracks = window.REVIEW_TRACKS;
+const timers = window.REVIEW_TIMER;
 const iconPaths = {
   mark: '<path d="M4 5h10M4 10h14M4 15h8m1 4 3 3 6-7"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 6 2 2 4-5"/>',
   chart: '<path d="M4 3v17h17M8 15v-4m5 4V6m5 9V9"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  play: '<path d="m9 5 11 7-11 7V5Z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5v14m6-14v14" stroke-width="2.8"/>',
+  settings: '<path d="M4 7h16M4 17h16M8 5v4m8 6v4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="m13 6 5 5M5 19l4-1L20 7l-4-4L5 14l-1 5Z"/>',
   trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5m4-5v5"/>',
@@ -22,9 +26,13 @@ const iconPaths = {
 const content = document.querySelector("#content");
 const dialog = document.querySelector("#task-dialog");
 const taskForm = document.querySelector("#task-form");
+const timerDialog = document.querySelector("#timer-dialog");
+const timerForm = document.querySelector("#timer-form");
+const timerMinutes = document.querySelector("#timer-minutes");
 const DAY = 86400000;
 const PREVIOUS_STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
-const STORAGE_KEY = "study-desk:review-plan:2026-12:v2";
+const BEFORE_TIMERS_KEY = "study-desk:review-plan:2026-12:v2";
+const STORAGE_KEY = "study-desk:review-plan:2026-12:v3";
 const ROUND_STORAGE_KEY = PREVIOUS_STORAGE_KEY + ":rounds";
 const dayMap = new Map(plan.days.map(day => [day.date, day]));
 const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
@@ -35,6 +43,10 @@ const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
 const labels = { plan: "每日计划", progress: "复习进度", exams: "考试安排" };
 const todayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 const roundDateFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "numeric", day: "numeric" });
+const completionFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const carryFrom = "2026-12-08";
+const carryTo = "2026-12-09";
+const todayCourseOrder = ["ae", "fm", "jp", "ct", "brm", "mis"];
 const dateParts = todayFormat.formatToParts();
 const datePart = key => dateParts.find(part => part.type === key).value;
 const today = [datePart("year"), datePart("month"), datePart("day")].join("-");
@@ -46,11 +58,15 @@ let filter = "all";
 let storageAvailable = true;
 let roundStorageAvailable = true;
 let dialogContext = null;
+let timerTaskId = null;
+const runningClocks = [];
+let dailyClock = null;
 let toastTimer;
 let undoToast;
 const expandedRoundHistories = new Set();
 
 const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task, date: day.date })));
+const seedById = new Map(seedReference.map(task => [task.id, task]));
 
 function seed() {
   return {
@@ -66,14 +82,13 @@ function taskSnapshot(task) {
 
 function migrateTasks(items, isTodo) {
   const { previous, introduced, restDate, restartDate } = plan.revision;
-  const revisedTasks = new Map(seedReference.map(task => [task.id, task]));
   const result = [];
   for (const item of items) {
     const id = isTodo ? item.referenceId : item.id;
     if (isTodo && item.done) {
       result.push(item);
     } else if (previous[id] === taskSnapshot(item)) {
-      const revised = revisedTasks.get(id);
+      const revised = seedById.get(id);
       if (revised) result.push({ ...item, ...revised, id: item.id });
     } else {
       result.push(item.date === restDate ? { ...item, date: restartDate } : item);
@@ -81,7 +96,7 @@ function migrateTasks(items, isTodo) {
   }
   for (const id of introduced) {
     if (items.some(item => (isTodo ? item.referenceId : item.id) === id)) continue;
-    const task = revisedTasks.get(id);
+    const task = seedById.get(id);
     result.push(isTodo ? { ...task, id: "todo-" + id, referenceId: id, done: false } : { ...task });
   }
   return result;
@@ -103,18 +118,40 @@ function readSavedState(key) {
   return null;
 }
 
+function conciseTask(task, referenceId) {
+  const original = plan.previousDetails?.[referenceId];
+  const concise = seedById.get(referenceId);
+  if (!concise || task.detail !== original || !Object.hasOwn(plan.previousDetails ?? {}, referenceId)) return task;
+  return { ...task, detail: concise.detail };
+}
+
+function updateTaskPlan(value) {
+  return {
+    ...value,
+    tasks: value.tasks.map(item => {
+      const task = conciseTask(item, item.referenceId);
+      return task.date === carryFrom && !task.done ? { ...task, date: carryTo, carriedFrom: carryFrom } : task;
+    }),
+    suggestions: value.suggestions.map(item => conciseTask(item, item.id)),
+  };
+}
+
 function readState() {
   let value;
   try {
     value = readSavedState(STORAGE_KEY);
     if (value) return value;
-    value = readSavedState(PREVIOUS_STORAGE_KEY);
+    value = readSavedState(BEFORE_TIMERS_KEY);
+    if (!value) {
+      const legacy = readSavedState(PREVIOUS_STORAGE_KEY);
+      if (legacy) value = revisePreviousState(legacy);
+    }
   } catch {
     storageAvailable = false;
   }
   if (!value) return seed();
 
-  const revised = revisePreviousState(value);
+  const revised = updateTaskPlan(value);
   try {
     if (roundStorageAvailable) localStorage.setItem(STORAGE_KEY, JSON.stringify(revised));
   } catch {
@@ -141,6 +178,16 @@ function save() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     storageAvailable = true;
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function refreshState() {
+  if (!storageAvailable) return;
+  try {
+    const latest = readSavedState(STORAGE_KEY);
+    if (latest) Object.assign(state, latest);
   } catch {
     storageAvailable = false;
   }
@@ -206,14 +253,14 @@ function dateShort(date) { return month(date) + "月" + dayNumber(date) + "日";
 function dateLong(date) { return dateShort(date) + " · 周" + weekdays[weekday(date)]; }
 function fullDate(date) { return date.slice(0, 4) + "年" + dateShort(date); }
 
-function duration(minutes) {
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return (hours ? hours + " 小时" : "") + (remainder ? (hours ? " " : "") + remainder + " 分" : hours ? "" : "0 分");
-}
-
 function percent(done, total) { return total ? Math.round(done * 100 / total) : 0; }
-function tasksFor(date, key = "tasks") { return state[key].filter(task => task.date === date); }
+function tasksFor(date, key = "tasks") {
+  const tasks = state[key].filter(task => task.date === date);
+  if (date === carryTo) tasks.sort((a, b) =>
+    Number(b.carriedFrom === carryFrom) - Number(a.carriedFrom === carryFrom)
+    || todayCourseOrder.indexOf(a.courseId) - todayCourseOrder.indexOf(b.courseId));
+  return tasks;
+}
 function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
 
 function count(items, isChecked = didCheck) {
@@ -304,10 +351,11 @@ function planHero(tasks) {
   if (exam) foot = courses.get(exam.courseId).abbr + " " + exam.start + " 开考 · " + exam.cutoff + " 前结束考前复习";
   else if (next) foot = "距离 " + courses.get(next.courseId).abbr + " 开考 " + Math.round((epoch(next.date) - epoch(selectedDate)) / DAY) + " 天";
   const done = tasks.filter(task => task.done).length;
-  const planned = tasks.reduce((sum, task) => sum + task.minutes, 0);
+  const summary = metrics([["待办完成", done + " / " + tasks.length], ["实际用时", "00:00:00"], ["复习科目", new Set(tasks.map(task => task.courseId)).size + " 门"]]);
+  dailyClock = { tasks, value: summary.children[1].querySelector("strong") };
   return element("section", "hero",
     element("div", "hero-intro", element("div", "hero-kicker", kicker), element("h2", "", dateLong(selectedDate)), element("p", "", foot)),
-    metrics([["待办完成", done + " / " + tasks.length], ["计划用时", duration(planned)], ["复习科目", new Set(tasks.map(task => task.courseId)).size + " 门"]]));
+    summary);
 }
 
 function renderCalendar() {
@@ -371,6 +419,7 @@ function tabs(myTasks, suggestions) {
 function included(task) { return state.tasks.some(item => item.referenceId === task.id); }
 
 function adopt(tasks) {
+  refreshState();
   const added = tasks.filter(task => !included(task)).map(task => ({
     ...task, id: uid(), referenceId: task.id, done: false,
   }));
@@ -383,6 +432,80 @@ function adopt(tasks) {
   toast("已加入 " + added.length + " 项待办");
 }
 
+function findTodo(id) {
+  return state.tasks.find(task => task.id === id);
+}
+
+function toggleTimer(id) {
+  refreshState();
+  const task = findTodo(id);
+  if (!task || task.done) return;
+  const now = Date.now();
+  if (task.timer?.startedAt != null) {
+    task.timer = timers.pause(task.timer, now);
+  } else {
+    for (const item of state.tasks) {
+      if (item.timer?.startedAt != null) item.timer = timers.pause(item.timer, now);
+    }
+    task.timer = timers.start(task.timer, now);
+  }
+  save();
+  render("timer-toggle-" + id);
+}
+
+function setTaskDone(id, done) {
+  refreshState();
+  const task = findTodo(id);
+  if (!task || Boolean(task.done) === done) return;
+  task.done = done;
+  task.timer = done ? timers.finish(task.timer) : timers.reopen(task.timer);
+  save();
+  render("check-" + id);
+}
+
+function renderTimerValues(widget, now) {
+  const { task, box, value, mode } = widget;
+  const display = timers.display(task.timer, now);
+  const countdown = task.timer?.mode === "down";
+  const clock = task.done ? task.timer ? timers.formatClock(display.elapsed) : "—" : display.clock;
+  let label = task.done ? "实际用时" : display.expired ? "倒计时已到" : display.modeLabel;
+  if (!task.done && countdown && (task.timer.startedAt != null || display.elapsed > 0)) {
+    label += " · 已用 " + timers.formatClock(display.elapsed);
+  }
+  if (value.textContent !== clock) value.textContent = clock;
+  if (mode.textContent !== label) mode.textContent = label;
+  box.classList.toggle("timer-expired", !task.done && display.expired);
+}
+
+function updateClocks() {
+  const now = Date.now();
+  for (const widget of runningClocks) renderTimerValues(widget, now);
+  if (dailyClock) {
+    const total = dailyClock.tasks.reduce((sum, task) => sum + timers.elapsed(task.timer, now), 0);
+    const clock = timers.formatClock(total);
+    if (dailyClock.value.textContent !== clock) dailyClock.value.textContent = clock;
+  }
+}
+
+function taskClock(task) {
+  const running = task.timer?.startedAt != null;
+  const value = element("strong", "timer-value");
+  const mode = element("small", "timer-mode");
+  const face = element("span", "timer-face", icon("clock"), value, mode);
+  face.setAttribute("role", "timer");
+  face.setAttribute("aria-label", task.title + "计时");
+  const controls = task.done ? null : element("div", "timer-controls",
+    rememberFocus(button((running ? "暂停计时：" : "开始计时：") + task.title, "icon-button quiet timer-toggle",
+      () => toggleTimer(task.id), running ? "pause" : "play", true), "timer-toggle-" + task.id),
+    rememberFocus(button("设置计时：" + task.title, "icon-button quiet",
+      () => openTimerSettings(task.id), "settings", true), "timer-settings-" + task.id));
+  const box = element("div", "task-timer" + (task.done ? " timer-done" : running ? " timer-running" : ""), face, controls);
+  const widget = { task, box, value, mode };
+  renderTimerValues(widget, Date.now());
+  if (running) runningClocks.push(widget);
+  return box;
+}
+
 function taskRow(task, key) {
   let marker = element("span", "task-marker", icon("list"));
   if (key === "tasks") {
@@ -390,25 +513,26 @@ function taskRow(task, key) {
     checkbox.type = "checkbox";
     checkbox.checked = Boolean(task.done);
     checkbox.setAttribute("aria-label", "标记完成：" + task.title);
-    checkbox.addEventListener("change", () => {
-      task.done = checkbox.checked;
-      save();
-      render("check-" + task.id);
-    });
+    checkbox.addEventListener("change", () => setTaskDone(task.id, checkbox.checked));
     marker = element("label", "check-control", checkbox);
   }
   const label = element("div", "task-main", badge(task.courseId), element("h3", "", task.title));
-  const detail = task.detail ? element("p", "", task.detail) : null;
-  const meta = element("div", "task-meta", icon("clock"), duration(task.minutes));
+  const detail = task.detail ? element("p", "task-description", task.detail) : null;
+  const carried = task.carriedFrom && task.date === carryTo ? element("small", "task-carry", "12/8 补做") : null;
+  const completedAt = task.timer?.completedAt;
+  const record = task.done && completedAt != null
+    ? element("time", "timer-record", "完成于 " + completionFormat.format(new Date(completedAt)))
+    : null;
+  if (record) record.dateTime = new Date(completedAt).toISOString();
   const edit = rememberFocus(button("编辑：" + task.title, "icon-button quiet", () => openEditor(key, task), "edit", true), "edit-" + task.id);
   const remove = button("删除：" + task.title, "icon-button quiet danger", () => deleteTask(key, task), "trash", true);
-  const actions = element("div", "task-actions", edit, remove);
+  const actions = element("div", "task-actions", key === "tasks" ? taskClock(task) : null, edit, remove);
   if (key === "suggestions") {
     const add = button(included(task) ? "已加入" : "加入待办", "button ghost", () => adopt([task]));
     add.disabled = included(task);
     actions.prepend(add);
   }
-  return element("li", "task" + (task.done ? " done" : ""), marker, element("div", "task-body", label, detail, meta), actions);
+  return element("li", "task" + (task.done ? " done" : ""), marker, element("div", "task-body", label, detail, carried, record), actions);
 }
 
 function taskPanel(myTasks, suggestions) {
@@ -605,9 +729,12 @@ function examsView() {
 }
 
 function render(focusKey) {
+  runningClocks.length = 0;
+  dailyClock = null;
   renderNavigation();
   const nodes = view === "plan" ? planView() : view === "progress" ? progressView() : examsView();
   content.replaceChildren(...nodes);
+  updateClocks();
   if (focusKey) {
     const target = [...content.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focusKey);
     (target || content).focus({ preventScroll: true });
@@ -634,13 +761,16 @@ function hideToast() {
 }
 
 function deleteTask(key, task) {
+  refreshState();
   const position = state[key].findIndex(item => item.id === task.id);
   if (position === -1) return;
-  state[key].splice(position, 1);
+  const [removed] = state[key].splice(position, 1);
+  if (removed.timer?.startedAt != null) removed.timer = timers.pause(removed.timer);
   save();
   render("tab-" + listMode);
   toast("任务已删除", () => {
-    state[key].splice(position, 0, task);
+    refreshState();
+    state[key].splice(position, 0, removed);
     save();
     render("tab-" + listMode);
     toast("已撤销删除");
@@ -648,18 +778,36 @@ function deleteTask(key, task) {
 }
 
 function openEditor(key, task) {
-  dialogContext = { key, task };
+  dialogContext = { key, id: task?.id };
   taskForm.reset();
   document.querySelector("#dialog-context").textContent = key === "tasks" ? "我的待办" : "建议计划";
   document.querySelector("#dialog-title").textContent = task ? "编辑任务" : "新增任务";
   taskForm.elements.title.value = task?.title || "";
   taskForm.elements.course.value = task?.courseId || "ae";
   taskForm.elements.date.value = task?.date || selectedDate;
-  taskForm.elements.minutes.value = task?.minutes || 30;
   taskForm.elements.detail.value = task?.detail || "";
   taskForm.elements.title.setCustomValidity("");
   dialog.showModal();
   taskForm.elements.title.focus();
+}
+
+function showCountdownFields() {
+  const countdown = timerForm.elements.mode.value === "down";
+  document.querySelector("#countdown-fields").hidden = !countdown;
+  timerMinutes.disabled = !countdown;
+  timerMinutes.required = countdown;
+}
+
+function openTimerSettings(id) {
+  refreshState();
+  const task = findTodo(id);
+  if (!task || task.done) return;
+  timerTaskId = id;
+  timerForm.elements.mode.value = task.timer?.mode ?? "up";
+  timerMinutes.value = task.timer?.targetMinutes || "";
+  document.querySelector("#timer-task-title").textContent = task.title;
+  showCountdownFields();
+  timerDialog.showModal();
 }
 
 document.querySelectorAll("[data-icon]").forEach(node => node.append(icon(node.dataset.icon)));
@@ -667,8 +815,31 @@ document.querySelectorAll("[data-view]").forEach(node => node.addEventListener("
 document.querySelector("#header-add").addEventListener("click", () => openEditor(listMode === "mine" ? "tasks" : "suggestions"));
 document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
 document.querySelector("#dialog-cancel").addEventListener("click", () => dialog.close());
+document.querySelector("#timer-close").addEventListener("click", () => timerDialog.close());
+document.querySelector("#timer-cancel").addEventListener("click", () => timerDialog.close());
+timerForm.addEventListener("change", showCountdownFields);
+timerForm.addEventListener("submit", event => {
+  event.preventDefault();
+  refreshState();
+  const task = findTodo(timerTaskId);
+  if (task && !task.done) {
+    const mode = timerForm.elements.mode.value;
+    task.timer = {
+      ...(task.timer ?? timers.create()),
+      mode, targetMinutes: mode === "down" ? timerMinutes.valueAsNumber : 0,
+    };
+    save();
+  }
+  timerDialog.close();
+  render("timer-settings-" + timerTaskId);
+});
 document.querySelector("#toast-action").addEventListener("click", () => { if (undoToast) undoToast(); });
 window.addEventListener("storage", event => {
+  if (event.key === STORAGE_KEY && storageAvailable) {
+    refreshState();
+    render(document.activeElement?.dataset.focus);
+    return;
+  }
   if (event.key !== ROUND_STORAGE_KEY || !roundStorageAvailable) return;
   rounds = readRounds() ?? rounds;
   if (view === "progress") render(document.activeElement?.dataset.focus);
@@ -684,7 +855,7 @@ taskForm.elements.course.append(...plan.courses.map(course => {
 taskForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!dialogContext) return;
-  const { key, task } = dialogContext;
+  const { key, id } = dialogContext;
   const title = taskForm.elements.title.value.trim();
   if (!title) {
     taskForm.elements.title.setCustomValidity("请输入任务名称。");
@@ -693,8 +864,15 @@ taskForm.addEventListener("submit", event => {
   }
   const values = {
     title, courseId: taskForm.elements.course.value, date: taskForm.elements.date.value,
-    minutes: Number(taskForm.elements.minutes.value), detail: taskForm.elements.detail.value.trim(),
+    detail: taskForm.elements.detail.value.trim(),
   };
+  refreshState();
+  const task = id ? state[key].find(item => item.id === id) : null;
+  if (id && !task) {
+    dialog.close();
+    toast("此任务已删除");
+    return;
+  }
   if (task) Object.assign(task, values);
   else state[key].push({ id: uid(), ...values, ...(key === "tasks" ? { done: false } : {}) });
   selectedDate = values.date;
@@ -707,3 +885,7 @@ taskForm.addEventListener("submit", event => {
 
 render();
 content.querySelector(".hero")?.classList.add("intro-motion");
+setInterval(() => {
+  if (!document.hidden && (runningClocks.length || dailyClock?.tasks.some(task => task.timer?.startedAt != null))) updateClocks();
+}, 250);
+document.addEventListener("visibilitychange", updateClocks);

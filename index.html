@@ -12,10 +12,11 @@
   <meta property="og:description" content="六门期末考试的每日任务、建议计划和逐项复习进度。">
   <title>复习工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e7f0fa'/%3E%3Cpath d='M8 11h10M8 16h16M8 21h8M20 21l2 2 4-5' fill='none' stroke='%230566c6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=2">
-  <script defer src="plan.js?v=3"></script>
+  <link rel="stylesheet" href="styles.css?v=4">
+  <script defer src="plan.js?v=4"></script>
   <script defer src="progress.js?v=2"></script>
-  <script defer src="app.js?v=3"></script>
+  <script defer src="timer.js?v=4"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
   <a class="skip" href="#content">跳到主要内容</a>
@@ -56,12 +57,34 @@
           <label>课程<select id="task-course" name="course" required></select></label>
           <label>日期<input id="task-date" type="date" name="date" required></label>
         </div>
-        <label>预计用时（分钟）<input id="task-minutes" name="minutes" type="number" min="1" max="1440" step="1" required></label>
         <label>复习内容<textarea id="task-detail" name="detail" maxlength="600" rows="4" placeholder="记录要复习的章节、文档和题号"></textarea></label>
       </div>
       <div class="dialog-actions">
         <button type="button" class="button secondary" id="dialog-cancel">取消</button>
         <button type="submit" class="button primary">保存任务</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="timer-dialog" class="timer-dialog" aria-labelledby="timer-title">
+    <form id="timer-form" class="timer-form">
+      <div class="dialog-head">
+        <div><p class="dialog-context" id="timer-task-title"></p><h2 id="timer-title">计时设置</h2></div>
+        <button type="button" class="icon-button" id="timer-close" data-icon="x" aria-label="关闭"></button>
+      </div>
+      <div class="form-body">
+        <fieldset class="timer-mode-options">
+          <legend>计时方式</legend>
+          <label class="timer-mode-option"><input type="radio" name="mode" value="up" checked>正计时</label>
+          <label class="timer-mode-option"><input type="radio" name="mode" value="down">倒计时</label>
+        </fieldset>
+        <div id="countdown-fields" hidden>
+          <label>倒计时长度（分钟）<input id="timer-minutes" type="number" min="1" max="1440" step="1" disabled></label>
+          <p class="timer-hint">按本任务累计时间扣减，到时后仍记录实际用时。</p>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary" id="timer-cancel">取消</button>
+        <button type="submit" class="button primary">保存设置</button>
       </div>
     </form>
   </dialog>
