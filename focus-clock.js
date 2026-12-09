@@ -43,6 +43,10 @@
         returnToPage();
         return;
       }
+      if (browserFloat.window && !browserFloat.window.closed) {
+        notify("桌面已有置顶悬浮窗，当前计时继续显示在网页内。");
+        return;
+      }
 
       const current = clock;
       requesting = true;

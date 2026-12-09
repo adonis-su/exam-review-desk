@@ -309,6 +309,7 @@ const focusClock = window.createReviewFocusClock({
   formatCompletion: time => completionFormat.format(new Date(time)),
   notify: toast,
 });
+const progressWindow = window.createReviewProgressWindow?.({ readSnapshot: readProgressWindow, notify: toast });
 
 function readRounds() {
   try {
@@ -453,6 +454,20 @@ function courseCount(id) {
   return firstPassCount(tracks[id] || []);
 }
 
+function readProgressWindow() {
+  const tasks = tasksFor(selectedDate);
+  const pending = tasks.filter(task => !task.done).map(task => ({
+    title: task.title, abbr: courses.get(task.courseId)?.abbr ?? "其他",
+  }));
+  return {
+    dateLabel: dateLong(selectedDate),
+    done: tasks.length - pending.length,
+    total: tasks.length,
+    pending,
+    courses: plan.courses.map(course => ({ ...course, ...courseCount(course.id) })),
+  };
+}
+
 function progressBar(result, label) {
   const bar = element("progress", "progress-bar");
   bar.max = Math.max(1, result.total);
@@ -501,6 +516,7 @@ function renderNavigation() {
   const fullySaved = storageAvailable && roundStorageAvailable;
   status.textContent = fullySaved ? "保存于此浏览器" : "部分修改仅保留在当前页面";
   status.previousElementSibling.classList.toggle("warn", !fullySaved);
+  progressWindow?.sync();
 }
 
 function heading(title, context) {
@@ -992,6 +1008,11 @@ function openTimerSettings(id) {
 
 document.querySelectorAll("[data-icon]").forEach(node => node.append(icon(node.dataset.icon)));
 document.querySelectorAll("[data-view]").forEach(node => node.addEventListener("click", () => showView(node.dataset.view)));
+const progressWindowToggle = document.querySelector("#progress-window-toggle");
+if (progressWindow && progressWindowToggle) {
+  progressWindowToggle.hidden = false;
+  progressWindowToggle.addEventListener("click", () => progressWindow.toggle(progressWindowToggle));
+}
 document.querySelector("#header-add").addEventListener("click", () => openEditor(listMode === "mine" ? "tasks" : "suggestions"));
 document.querySelector("#dialog-close").addEventListener("click", () => dialog.close());
 document.querySelector("#dialog-cancel").addEventListener("click", () => dialog.close());
