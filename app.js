@@ -71,6 +71,7 @@ const expandedRoundHistories = new Set();
 const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task, date: day.date })));
 const seedById = new Map(seedReference.map(task => [task.id, task]));
 const nextRevision = plan.nextRevision;
+const calculatorRevision = plan.calculatorRevision;
 
 function seedTodo(task) {
   return { ...task, id: "todo-" + task.id, referenceId: task.id, done: false };
@@ -82,6 +83,7 @@ function seed() {
     suggestions: seedReference.map(task => ({ ...task })),
     checks: {},
     ...(nextRevision ? { replannedFrom: nextRevision.startDate, carriedWorkReconciled: nextRevision.startDate } : {}),
+    ...(calculatorRevision ? { calculatorTasksAdded: true } : {}),
   };
 }
 
@@ -247,6 +249,33 @@ function applyPlanRevision(value) {
   });
 }
 
+function applyCalculatorRevision(value) {
+  if (!calculatorRevision || value.calculatorTasksAdded) return value;
+  const { ids, previous } = calculatorRevision;
+  const updateList = (items, isTodo) => {
+    const getReferenceId = item => isTodo ? item.referenceId : item.id;
+    const existingIds = new Set(items.map(getReferenceId));
+    const updated = items.map(item => {
+      const referenceId = getReferenceId(item);
+      const revised = seedById.get(referenceId);
+      if (item.done || !revised || previous[referenceId] !== taskSnapshot(item)) return item;
+      return { ...item, ...revised, id: item.id };
+    });
+    for (const id of ids) {
+      if (existingIds.has(id)) continue;
+      const task = seedById.get(id);
+      updated.push(isTodo ? seedTodo(task) : { ...task });
+    }
+    return updated;
+  };
+  return {
+    ...value,
+    tasks: updateList(value.tasks, true),
+    suggestions: updateList(value.suggestions, false),
+    calculatorTasksAdded: true,
+  };
+}
+
 function readState() {
   let value;
   let alreadyRolledOver = false;
@@ -265,7 +294,7 @@ function readState() {
   }
   if (!value) return seed();
 
-  const revised = applyPlanRevision(alreadyRolledOver ? value : updateTaskPlan(value));
+  const revised = applyCalculatorRevision(applyPlanRevision(alreadyRolledOver ? value : updateTaskPlan(value)));
   if (roundStorageAvailable && revised !== value) writeState(revised);
   return revised;
 }
@@ -308,7 +337,7 @@ function refreshState() {
   try {
     const latest = readSavedState(STORAGE_KEY);
     if (!latest) return;
-    const revised = applyPlanRevision(latest);
+    const revised = applyCalculatorRevision(applyPlanRevision(latest));
     if (roundStorageAvailable && revised !== latest) writeState(revised);
     Object.assign(state, revised);
   } catch {
@@ -379,19 +408,29 @@ function fullDate(date) { return date.slice(0, 4) + "年" + dateShort(date); }
 function percent(done, total) { return total ? Math.round(done * 100 / total) : 0; }
 function tasksFor(date, key = "tasks") {
   const tasks = state[key].filter(task => task.date === date);
+  const referenceId = task => key === "tasks" ? task.referenceId : task.id;
+  let ordered = tasks;
   if (date === carryTo) {
-    return tasks.sort((a, b) =>
+    tasks.sort((a, b) =>
       Number(b.carriedFrom === carryFrom) - Number(a.carriedFrom === carryFrom)
       || todayCourseOrder.indexOf(a.courseId) - todayCourseOrder.indexOf(b.courseId));
-  }
-  if (nextRevision && date >= nextRevision.startDate) {
+  } else if (nextRevision && date >= nextRevision.startDate) {
     const order = new Map(dayMap.get(date)?.tasks.map((task, index) => [task.id, index]));
-    const position = task => order.get(key === "tasks" ? task.referenceId : task.id);
+    const position = task => order.get(referenceId(task));
     const planned = tasks.filter(task => position(task) != null).sort((a, b) => position(a) - position(b));
     let next = 0;
-    return tasks.map(task => position(task) == null ? task : planned[next++]);
+    ordered = tasks.map(task => position(task) == null ? task : planned[next++]);
   }
-  return tasks;
+  const calculatorId = date + "-fm-ba2";
+  if (calculatorRevision?.ids.includes(calculatorId)) {
+    const calculator = ordered.find(task => referenceId(task) === calculatorId);
+    const base = ordered.find(task => referenceId(task) === date + "-fm");
+    if (calculator && base) {
+      ordered.splice(ordered.indexOf(calculator), 1);
+      ordered.splice(ordered.indexOf(base) + 1, 0, calculator);
+    }
+  }
+  return ordered;
 }
 function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
 
