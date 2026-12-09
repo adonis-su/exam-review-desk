@@ -49,7 +49,7 @@ const roundDateFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shang
 const completionFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const carryFrom = "2026-12-08";
 const carryTo = "2026-12-09";
-const todayCourseOrder = ["ae", "fm", "jp", "ct", "brm", "mis"];
+const todayCourseOrder = ["ae", "fm", "jp", "ct", "brm", "mis", "other"];
 const dateParts = todayFormat.formatToParts();
 const datePart = key => dateParts.find(part => part.type === key).value;
 const today = [datePart("year"), datePart("month"), datePart("day")].join("-");
@@ -392,8 +392,9 @@ function rememberFocus(node, key) {
 }
 
 function badge(courseId) {
-  const node = element("span", "course-code", courses.get(courseId)?.abbr || "其他");
-  node.dataset.course = courseId;
+  const course = courses.get(courseId);
+  const node = element("span", "course-code", course?.abbr ?? "其他");
+  if (course) node.dataset.course = courseId;
   return node;
 }
 
@@ -538,7 +539,8 @@ function planHero(tasks) {
   if (exam) foot = courses.get(exam.courseId).abbr + " " + exam.start + " 开考 · " + exam.cutoff + " 前结束考前复习";
   else if (next) foot = "距离 " + courses.get(next.courseId).abbr + " 开考 " + Math.round((epoch(next.date) - epoch(selectedDate)) / DAY) + " 天";
   const done = tasks.filter(task => task.done).length;
-  const summary = metrics([["待办完成", done + " / " + tasks.length], ["实际用时", "00:00:00"], ["复习科目", new Set(tasks.map(task => task.courseId)).size + " 门"]]);
+  const courseIds = tasks.map(task => task.courseId).filter(id => courses.has(id));
+  const summary = metrics([["待办完成", done + " / " + tasks.length], ["实际用时", "00:00:00"], ["复习科目", new Set(courseIds).size + " 门"]]);
   dailyClock = { tasks, value: summary.children[1].querySelector("strong") };
   return element("section", "hero",
     element("div", "hero-intro", element("div", "hero-kicker", kicker), element("h2", "", dateLong(selectedDate)), element("p", "", foot)),
@@ -1051,7 +1053,7 @@ taskForm.elements.course.append(...plan.courses.map(course => {
   const option = element("option", "", course.name);
   option.value = course.id;
   return option;
-}));
+}), new Option("其他", "other"));
 
 taskForm.addEventListener("submit", event => {
   event.preventDefault();
