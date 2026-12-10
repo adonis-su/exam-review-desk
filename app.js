@@ -32,6 +32,7 @@ const taskForm = document.querySelector("#task-form");
 const timerDialog = document.querySelector("#timer-dialog");
 const timerForm = document.querySelector("#timer-form");
 const timerMinutes = document.querySelector("#timer-minutes");
+const maxRunningTimers = 3;
 const DAY = 86400000;
 const PREVIOUS_STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
 const BEFORE_TIMERS_KEY = "study-desk:review-plan:2026-12:v2";
@@ -302,7 +303,7 @@ function readState() {
 let rounds = readRounds() ?? {};
 const state = readState();
 const focusClock = window.createReviewFocusClock({
-  element, button, icon, findTask: findTodo,
+  element, button, icon, findTask: findTodo, maxTimers: maxRunningTimers,
   toggleTask: id => toggleTimer(id, null),
   completeTask: id => setTaskDone(id, true, null),
   restoreFocus: id => focusContentControl("timer-expand-" + id),
@@ -638,8 +639,10 @@ function toggleTimer(id, focusKey = "timer-toggle-" + id) {
   if (task.timer?.startedAt != null) {
     task.timer = timers.pause(task.timer, now);
   } else {
-    for (const item of state.tasks) {
-      if (item.timer?.startedAt != null) item.timer = timers.pause(item.timer, now);
+    const activeCount = state.tasks.filter(item => !item.done && item.timer?.startedAt != null).length;
+    if (activeCount >= maxRunningTimers) {
+      toast("最多同时运行 " + maxRunningTimers + " 个计时器。请先暂停或完成其中一个。");
+      return false;
     }
     task.timer = timers.start(task.timer, now);
   }

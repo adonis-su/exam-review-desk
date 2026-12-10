@@ -6,7 +6,8 @@
   --focus-active: #87c7ff;
   --focus-ring-size: 194px;
   box-sizing: border-box;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   padding: 14px;
   color: var(--focus-ink);
@@ -24,7 +25,7 @@
   inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
   inline-size: min(360px, calc(100vw - 24px));
   max-block-size: calc(100dvh - 24px);
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid #3a4860;
   border-radius: 20px;
   box-shadow: 0 16px 44px #09142452;
@@ -40,10 +41,9 @@ body:has(.focus-clock[data-presentation="window"]) {
 
 .focus-clock[data-presentation="window"] {
   --focus-ring-size: clamp(156px, 47dvh, 194px);
-  align-content: start;
   gap: 8px;
   inline-size: 100%;
-  min-block-size: 100dvh;
+  block-size: 100dvh;
   padding: 10px 12px 12px;
 }
 
@@ -56,6 +56,22 @@ body:has(.focus-clock[data-presentation="window"]) {
 .focus-top { justify-content: space-between; }
 .focus-kicker { color: var(--focus-muted); font-size: 12px; font-weight: 650; }
 .focus-window-actions { margin-inline-start: auto; }
+.focus-hint, .focus-notice { margin: 0; color: var(--focus-muted); font-size: 12px; }
+.focus-notice { color: #ffca88; }
+.focus-clock[data-presentation="window"] .focus-hint { display: none; }
+
+.focus-cards {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-block-size: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.focus-card { display: grid; min-inline-size: 0; gap: 10px; }
+.focus-card:focus-visible { outline: 2px solid #add8ff; outline-offset: -2px; }
+.focus-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
 .focus-clock button {
   display: inline-flex;
@@ -70,6 +86,7 @@ body:has(.focus-clock[data-presentation="window"]) {
 }
 
 .focus-clock button:focus-visible { outline: 2px solid #add8ff; outline-offset: 2px; }
+.focus-card button:focus-visible { outline-offset: -3px; }
 .focus-clock button:disabled { opacity: .55; cursor: default; }
 .focus-clock button svg { display: block; flex: none; inline-size: 16px; block-size: 16px; }
 .focus-clock button.focus-icon-button {
@@ -139,8 +156,8 @@ body:has(.focus-clock[data-presentation="window"]) {
 .focus-extra { margin: 0; text-align: center; overflow-wrap: anywhere; }
 .focus-extra:empty { display: none; }
 .focus-running .focus-status { color: var(--focus-active); }
-.focus-clock.focus-complete { --focus-active: #8fe0c1; }
-.focus-clock.focus-expired { --focus-active: #ffca88; }
+.focus-card.focus-complete { --focus-active: #8fe0c1; }
+.focus-card.focus-expired { --focus-active: #ffca88; }
 .focus-complete .focus-status, .focus-expired .focus-status { color: var(--focus-active); }
 
 .focus-actions { flex-wrap: wrap; }
@@ -156,6 +173,95 @@ body:has(.focus-clock[data-presentation="window"]) {
 .focus-clock button.focus-primary:hover:not(:disabled) { background: #d2eaff; }
 .focus-clock button.focus-secondary { border-color: var(--focus-line); background: #202c40; }
 .focus-clock button.focus-secondary:hover:not(:disabled) { background: #2c3a52; }
+
+.focus-clock:not([data-count="1"]) .focus-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--focus-line);
+  border-radius: 12px;
+  background: #192437;
+}
+
+.focus-clock:not([data-count="1"]) .focus-card-head { grid-column: 1 / -1; }
+.focus-clock:not([data-count="1"]) .focus-task-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.focus-clock button.focus-card-remove {
+  inline-size: 32px;
+  min-block-size: 30px;
+  flex: none;
+  border-radius: 8px;
+}
+
+.focus-clock:not([data-count="1"]) .focus-dial {
+  inline-size: 100%;
+  min-block-size: 0;
+  aspect-ratio: auto;
+  place-content: center start;
+  justify-items: start;
+  gap: 1px;
+  border: 0;
+  text-align: start;
+}
+
+.focus-clock:not([data-count="1"]) .focus-dial[data-mode="down"]::before {
+  inset: auto 0 0 0;
+  block-size: 2px;
+  padding: 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--focus-active) var(--focus-progress, 100%), var(--focus-line) 0);
+  mask: none;
+}
+
+.focus-clock:not([data-count="1"]) .focus-dial[data-mode="down"] { padding-block-end: 4px; }
+.focus-clock:not([data-count="1"]) .focus-time { font-size: clamp(25px, 9vw, 34px); }
+.focus-clock:not([data-count="1"]) .focus-status { font-size: 11px; line-height: 1.2; }
+.focus-clock:not([data-count="1"]) .focus-extra {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  text-align: start;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.focus-clock:not([data-count="1"]) .focus-actions {
+  grid-row: 2;
+  grid-column: 2;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.focus-clock:not([data-count="1"]) :is(.focus-primary, .focus-secondary) {
+  min-block-size: 34px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+@media (max-height: 410px) {
+  .focus-clock[data-presentation="window"]:not([data-count="1"]) {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .focus-clock[data-presentation="window"]:not([data-count="1"]) .focus-card {
+    row-gap: 1px;
+    padding-block: 4px;
+  }
+  .focus-clock[data-presentation="window"] button.focus-card-remove { min-block-size: 28px; }
+  .focus-clock[data-presentation="window"]:not([data-count="1"]) .focus-time {
+    font-size: clamp(25px, 8.4vw, 32px);
+  }
+}
+
+@media (max-width: 295px) {
+  .focus-clock:not([data-count="1"]) .focus-card { grid-template-columns: minmax(0, 1fr); }
+  .focus-clock:not([data-count="1"]) .focus-actions { grid-area: 4 / 1; }
+}
 
 @media (max-width: 350px) {
   .focus-clock[data-presentation="page"] { --focus-ring-size: 174px; padding: 10px; }
