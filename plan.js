@@ -334,5 +334,111 @@
       "2026-12-22-fm": "[\"2026-12-22\",\"fm\",\"FM 模拟错题回测\",\"闭卷重做 3 个失分小问，覆盖利率、二叉树、BSM。复核计算器和正态表。\",140]"
     }
   };
-  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision };
+  const studyUpdateDate = dateOf(11);
+  const move = (day, minutes, detail) => ({ date: dateOf(day), minutes, detail });
+  const studyUpdate = {
+    date: studyUpdateDate,
+    dayNotes: {
+      [dateOf(11)]: '先收尾 AE Ch3 和 FM L1–2。日语做完第 12 课这三项，CT 接着背。',
+      [dateOf(13)]: 'AE 从 Ch4 推断接上。MIS 从期中笔记开始整理案例页。',
+      [dateOf(14)]: '先做 AE 函数形式、虚拟变量和异方差。BRM 熟读题库。',
+      [dateOf(16)]: 'AE 先做五道分析题。MIS 补齐四张案例页。',
+      [dateOf(20)]: '08:30 前收尾 MIS。补觉后只安排轻量 CT 背诵。',
+      [dateOf(23)]: '08:30 前收尾 FM。BRM 主背诵已排在 21–22 日，晚上有余力再回忆晨读页。',
+    },
+    carries: [
+      { from: dateOf(10), to: dateOf(11), courseId: 'ae', title: 'AE Ch3｜Multiple Regression Estimation（L4）' },
+      { from: dateOf(10), to: dateOf(11), courseId: 'fm', title: 'FM Lecture 1-2' },
+      { from: dateOf(10), to: dateOf(11), courseId: 'fm', title: '备选｜FM BA II Plus L2' },
+    ],
+    changes: {
+      [dateOf(9) + '-brm']: { date: dateOf(11) },
+      [dateOf(11) + '-ae']: move(14, 95, '做 6.3、6.5 和 7.8 或 7.9 的代表小问。区分均值与个体预测，写 Chow 步骤。'),
+      [dateOf(11) + '-fm']: {
+        ...move(13, 55, '做 3.1、3.3(a) 和 3.6(a)。标明连续复利、半年付息及各笔现金流的折现率。'),
+        title: 'L3 利率、债券与 Bootstrap',
+      },
+      [dateOf(11) + '-fm-ba2']: move(13, 45, '按课件做 3.4 和 3.5 各一个小问。用 STO/RCL 核对远期利率、收付方向和折现。'),
+      [dateOf(11) + '-brm']: move(14, 40, '熟读 Ch3–5 背诵版，做 Ch3 题库 10 题，写一道抽样情境提纲。'),
+      [dateOf(11) + '-jp']: {
+        title: '第 12 课｜整合练习与批改',
+        detail: '做完《第12课整合练习》，逐题批改。',
+        minutes: 105,
+      },
+      [dateOf(13) + '-ae']: move(14, 55, '对照 BP、White、WLS、FGLS。做 Self-Exercise Q3–5 的代表小问。'),
+      [dateOf(13) + '-fm']: move(14, 55, '选做 4.2 或 4.7，再算一个离散股息小问。区分远期价格和合约价值。'),
+      [dateOf(13) + '-fm-ba2']: move(14, 40, '用 BA II Plus 接着做 3.6 再做 3.7。核对折现因子、久期和计息频率。'),
+      [dateOf(13) + '-mis']: {
+        title: 'Ch1–6、9–10 熟读与案例页',
+        detail: '回读 Ch1–3 期中笔记，提炼 Ch4 伦理和 Ch5 云计算案例页。标出 Ch6、9 选择题易混点，整理 Ch10 电商框架。',
+        minutes: 95,
+      },
+      [dateOf(14) + '-ae']: move(15, 105, '从已有 detrending 笔记接着学序列相关。做 Q3 或 Q4 的 DW 检验，再做 Q5 准差分。'),
+      [dateOf(14) + '-fm']: move(15, 100, '做 6.4 和 6.6 的代表小问，对照复制组合、风险中性和美式提前行权。'),
+      [dateOf(14) + '-brm']: {
+        title: 'Ch8 实验设计熟读',
+        detail: '读 Ch8 背诵版，标出实验效度和设计类型，做一道原题。',
+        minutes: 25,
+      },
+      [dateOf(15) + '-ae']: move(16, 180, '按考试题型组五道分析题：估计、推断、函数形式或虚拟变量、异方差、序列相关。'),
+      [dateOf(15) + '-brm']: {
+        title: 'Ch9、10、11、13 熟读与答题卡',
+        detail: '整理调查误差、测量误差、Ch11 老师原题、Ch13 数据编辑。Ch9、10、13 有新题库就并入，先用 Revision List 的 LO 和讲义。',
+        minutes: 65,
+      },
+      [dateOf(15) + '-fm-ba2']: move(18, 25, '用 BA II Plus 回测 L2 增长年金、持有期收益或 P/E 任一题。'),
+      [dateOf(16) + '-ae']: {
+        title: 'AE 模拟订正',
+        detail: '对答案，写出两类最容易失分的检验步骤和查表位置。',
+        minutes: 30,
+      },
+      [dateOf(16) + '-fm']: move(17, 65, '从现有笔记接着做对数正态、波动率和 BSM PDE。重写对冲组合到 PDE 的步骤。'),
+      [dateOf(16) + '-mis']: {
+        title: 'Ch10–12 熟读与四张案例页',
+        detail: '补 Ch10 电商、Ch11 AI 案例，做 Ch12 选择题。通读 Ch4、5、10、11 四张案例页。',
+        minutes: 90,
+      },
+      [dateOf(17) + '-fm']: { minutes: 75 },
+    },
+    additions: [
+      {
+        id: studyUpdateDate + '-ae-estimation', date: studyUpdateDate, courseId: 'ae', minutes: 90,
+        title: 'AE Ch3｜Multiple Regression Estimation（L4）',
+        detail: '复习 OLS、系数解释、遗漏变量偏误和 VIF。重做 Take-Home Q2、Q3(c)。',
+        skipIfPresent: 'AE Ch3｜Multiple Regression Estimation（L4）',
+      },
+      {
+        id: studyUpdateDate + '-fm-foundations', date: studyUpdateDate, courseId: 'fm', minutes: 65,
+        title: 'FM Lecture 1-2', detail: 'L1 多空、对冲、套利。L2 画现金流时间线，做一道 EAR 和一道年金题。',
+        skipIfPresent: 'FM Lecture 1-2',
+      },
+      {
+        id: studyUpdateDate + '-fm-foundations-ba2', date: studyUpdateDate, courseId: 'fm', minutes: 30,
+        title: '备选｜FM BA II Plus L2',
+        detail: '用课件第 4–11 页，练 TVM、CF 清除及输入，做 Q1 或 Q3。',
+        skipIfPresent: '备选｜FM BA II Plus L2',
+      },
+      {
+        id: studyUpdateDate + '-ct-business', date: studyUpdateDate, courseId: 'ct', minutes: 40,
+        title: 'Business List 61–80｜背诵与批改',
+        detail: '双向默写并批改 61–80，回默 1–60 的错词。',
+      },
+      {
+        id: studyUpdateDate + '-jp-errors', date: studyUpdateDate, courseId: 'jp', minutes: 20,
+        title: '日语｜第 12 课错题整理', detail: '按题号写订正和错因，重做错题。',
+        skipIfPresent: '日语｜第 12 课错题整理',
+      },
+      {
+        id: studyUpdateDate + '-jp-grammar', date: studyUpdateDate, courseId: 'jp', minutes: 20,
+        title: '日语｜第 12 课语法整理', detail: '把易错接续和句型写进语法本。',
+        skipIfPresent: '日语｜第 12 课语法整理',
+      },
+      {
+        id: dateOf(13) + '-ae-inference', date: dateOf(13), courseId: 'ae', minutes: 115,
+        title: 'AE Ch4｜Multiple Regression Inference（L5）',
+        detail: '练单尾、双尾 t、置信区间和联合 F。重做 Q1(c)、Q3(b)、Q4(d)，取 60 道选择题中的 Q14 回测。',
+      },
+    ],
+  };
+  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision, studyUpdate };
 })();

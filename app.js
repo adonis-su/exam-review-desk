@@ -38,7 +38,6 @@ const PREVIOUS_STORAGE_KEY = "study-desk:review-plan:2026-12:v1";
 const BEFORE_TIMERS_KEY = "study-desk:review-plan:2026-12:v2";
 const STORAGE_KEY = "study-desk:review-plan:2026-12:v3";
 const ROUND_STORAGE_KEY = PREVIOUS_STORAGE_KEY + ":rounds";
-const dayMap = new Map(plan.days.map(day => [day.date, day]));
 const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
 const courses = new Map(plan.courses.map(course => [course.id, course]));
 const firstDate = plan.days[0].date;
@@ -73,19 +72,34 @@ const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task,
 const seedById = new Map(seedReference.map(task => [task.id, task]));
 const nextRevision = plan.nextRevision;
 const calculatorRevision = plan.calculatorRevision;
+const studyUpdate = plan.studyUpdate;
+const studyUpdateId = studyUpdate?.id ?? studyUpdate?.date;
+const studyAdditions = (studyUpdate?.additions ?? []).map(({ skipIfPresent, ...task }) => ({
+  task, skipTitles: new Set([skipIfPresent].flat().filter(Boolean)),
+}));
+const dayMap = new Map(plan.days.map(day => [day.date, {
+  ...day, tasks: [], note: studyUpdate?.dayNotes?.[day.date] ?? day.note,
+}]));
+for (const task of seedReference) {
+  const change = studyUpdate?.changes?.[task.id];
+  if (change === null) continue;
+  const revised = updateStudyTask(task, change);
+  dayMap.get(revised.date)?.tasks.push(revised);
+}
+for (const { task } of studyAdditions) dayMap.get(task.date)?.tasks.push(task);
 
 function seedTodo(task) {
   return { ...task, id: "todo-" + task.id, referenceId: task.id, done: false };
 }
 
 function seed() {
-  return {
+  return applyStudyUpdate({
     tasks: seedReference.map(seedTodo),
     suggestions: seedReference.map(task => ({ ...task })),
     checks: {},
     ...(nextRevision ? { replannedFrom: nextRevision.startDate, carriedWorkReconciled: nextRevision.startDate } : {}),
     ...(calculatorRevision ? { calculatorTasksAdded: true } : {}),
-  };
+  });
 }
 
 function taskSnapshot(task) {
@@ -277,6 +291,70 @@ function applyCalculatorRevision(value) {
   };
 }
 
+function updateStudyTask(task, change) {
+  if (!change) return task;
+  const { date = task.date, title = task.title, detail = task.detail, minutes = task.minutes } = change;
+  return { ...task, date, title, detail, minutes };
+}
+
+function canReviseTimerTask(task, revised, change) {
+  if (!task.timer) return true;
+  if (task.timer.startedAt != null || task.timer.completedAt != null || task.minutes !== revised.minutes) return false;
+  return (task.title === revised.title && task.detail === revised.detail)
+    || (change.preserveTimedScope === true && task.date !== revised.date);
+}
+
+function updateStudyList(items, isTodo) {
+  const { date: startDate, changes = {}, carries = [] } = studyUpdate;
+  const referenceId = item => isTodo ? item.referenceId : item.id;
+  const updated = [];
+  for (const item of items) {
+    const carry = isTodo && !item.done && item.timer?.startedAt == null && item.timer?.completedAt == null
+      && carries.find(({ from, courseId, title }) => (
+        item.date === from && item.courseId === courseId && item.title === title
+      ));
+    if (carry) {
+      updated.push({ ...item, date: carry.to });
+      continue;
+    }
+    const id = referenceId(item);
+    const change = changes[id];
+    const stock = seedById.get(id);
+    const isExactStock = stock && taskSnapshot(item) === taskSnapshot(stock);
+    const isInScope = item.date >= startDate || (change?.date && change.date >= startDate);
+    if (!isInScope || !isExactStock || item.done || !Object.hasOwn(changes, id)) {
+      updated.push(item);
+      continue;
+    }
+    if (change === null) {
+      if (item.timer) updated.push(item);
+      continue;
+    }
+    const revised = updateStudyTask(item, change);
+    updated.push(canReviseTimerTask(item, revised, change) ? revised : item);
+  }
+
+  const existingIds = new Set(items.map(referenceId));
+  const existingTitles = new Set(updated.map(item => item.title));
+  for (const { task, skipTitles } of studyAdditions) {
+    if (existingIds.has(task.id) || [...skipTitles].some(title => existingTitles.has(title))) continue;
+    updated.push(isTodo ? seedTodo(task) : { ...task });
+    existingTitles.add(task.title);
+    existingIds.add(task.id);
+  }
+  return updated;
+}
+
+function applyStudyUpdate(value) {
+  if (!studyUpdateId || value.studyUpdateApplied === studyUpdateId) return value;
+  return {
+    ...value,
+    tasks: updateStudyList(value.tasks, true),
+    suggestions: updateStudyList(value.suggestions, false),
+    studyUpdateApplied: studyUpdateId,
+  };
+}
+
 function readState() {
   let value;
   let alreadyRolledOver = false;
@@ -295,7 +373,7 @@ function readState() {
   }
   if (!value) return seed();
 
-  const revised = applyCalculatorRevision(applyPlanRevision(alreadyRolledOver ? value : updateTaskPlan(value)));
+  const revised = applyStudyUpdate(applyCalculatorRevision(applyPlanRevision(alreadyRolledOver ? value : updateTaskPlan(value))));
   if (roundStorageAvailable && revised !== value) writeState(revised);
   return revised;
 }
@@ -339,7 +417,7 @@ function refreshState() {
   try {
     const latest = readSavedState(STORAGE_KEY);
     if (!latest) return;
-    const revised = applyCalculatorRevision(applyPlanRevision(latest));
+    const revised = applyStudyUpdate(applyCalculatorRevision(applyPlanRevision(latest)));
     if (roundStorageAvailable && revised !== latest) writeState(revised);
     Object.assign(state, revised);
   } catch {
