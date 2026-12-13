@@ -40,6 +40,9 @@ const STORAGE_KEY = "study-desk:review-plan:2026-12:v3";
 const ROUND_STORAGE_KEY = PREVIOUS_STORAGE_KEY + ":rounds";
 const examMap = new Map(plan.exams.map(exam => [exam.date, exam]));
 const courses = new Map(plan.courses.map(course => [course.id, course]));
+const taskTitleOrder = new Intl.Collator("zh-CN-u-co-pinyin", { numeric: true, sensitivity: "base", ignorePunctuation: true });
+const courseRanks = new Map([...plan.courses].sort((a, b) => taskTitleOrder.compare(a.abbr, b.abbr))
+  .map((course, index) => [course.id, index]));
 const firstDate = plan.days[0].date;
 const lastDate = plan.days.at(-1).date;
 const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
@@ -49,7 +52,6 @@ const roundDateFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shang
 const completionFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 const carryFrom = "2026-12-08";
 const carryTo = "2026-12-09";
-const todayCourseOrder = ["ae", "fm", "jp", "ct", "brm", "mis", "other"];
 const dateParts = todayFormat.formatToParts();
 const datePart = key => dateParts.find(part => part.type === key).value;
 const today = [datePart("year"), datePart("month"), datePart("day")].join("-");
@@ -72,9 +74,7 @@ const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task,
 const seedById = new Map(seedReference.map(task => [task.id, task]));
 const nextRevision = plan.nextRevision;
 const calculatorRevision = plan.calculatorRevision;
-const dayMap = new Map(plan.days.map(day => [day.date, {
-  ...day, tasks: [],
-}]));
+const dayMap = new Map(plan.days.map(day => [day.date, { ...day }]));
 const studyStages = buildStudyStages();
 
 function seedTodo(task) {
@@ -316,7 +316,6 @@ function buildStudyStages() {
       if (day && note != null) day.note = note;
     }
   }
-  for (const task of stock.values()) dayMap.get(task.date)?.tasks.push(task);
   return stages;
 }
 
@@ -521,31 +520,27 @@ function dateLong(date) { return dateShort(date) + " · 周" + weekdays[weekday(
 function fullDate(date) { return date.slice(0, 4) + "年" + dateShort(date); }
 
 function percent(done, total) { return total ? Math.round(done * 100 / total) : 0; }
+function taskOrderKey(task) {
+  const title = task.title.normalize("NFKC").trim();
+  const name = title.replace(/^(?:(?:AE\b|BRM\b|CT\b|FM\b|JP\b|MIS\b|BA\s+II\s+Plus\b|日语(?:\s*II)?|备选|晚间可选)\s*[:|]?\s*)+/iu, "") || title;
+  const chapter = name.match(/^(?:第\s*(\d+)(?:\s*[-–—~至到]\s*\d+)?\s*[课章节讲]|(?:chapter|lecture|ch|lec|l)\s*\.?\s*(\d+))/iu);
+  const question = chapter && name.slice(chapter[0].length).match(/\b(?:Q\s*\d+|\d+\.\d+)\b/iu);
+  return {
+    course: courseRanks.get(task.courseId) ?? courseRanks.size,
+    chapter: chapter ? Number(chapter[1] ?? chapter[2]) : Number.MAX_SAFE_INTEGER,
+    question: question?.[0] ?? "",
+    name,
+  };
+}
+
 function tasksFor(date, key = "tasks") {
-  const tasks = state[key].filter(task => task.date === date);
-  const referenceId = task => key === "tasks" ? task.referenceId : task.id;
-  let ordered = tasks;
-  if (date === carryTo) {
-    tasks.sort((a, b) =>
-      Number(b.carriedFrom === carryFrom) - Number(a.carriedFrom === carryFrom)
-      || todayCourseOrder.indexOf(a.courseId) - todayCourseOrder.indexOf(b.courseId));
-  } else if (nextRevision && date >= nextRevision.startDate) {
-    const order = new Map(dayMap.get(date)?.tasks.map((task, index) => [task.id, index]));
-    const position = task => order.get(referenceId(task));
-    const planned = tasks.filter(task => position(task) != null).sort((a, b) => position(a) - position(b));
-    let next = 0;
-    ordered = tasks.map(task => position(task) == null ? task : planned[next++]);
-  }
-  const calculatorId = date + "-fm-ba2";
-  if (calculatorRevision?.ids.includes(calculatorId)) {
-    const calculator = ordered.find(task => referenceId(task) === calculatorId);
-    const base = ordered.find(task => referenceId(task) === date + "-fm");
-    if (calculator && base) {
-      ordered.splice(ordered.indexOf(calculator), 1);
-      ordered.splice(ordered.indexOf(base) + 1, 0, calculator);
-    }
-  }
-  return ordered;
+  return state[key].filter(task => task.date === date)
+    .map(task => ({ task, order: taskOrderKey(task) }))
+    .sort((a, b) => a.order.course - b.order.course
+      || a.order.chapter - b.order.chapter
+      || taskTitleOrder.compare(a.order.question, b.order.question)
+      || taskTitleOrder.compare(a.order.name, b.order.name))
+    .map(({ task }) => task);
 }
 function didCheck(item) { return state.checks[item.id] ?? Boolean(item.done); }
 
