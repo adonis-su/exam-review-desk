@@ -522,5 +522,71 @@
       todayTask('ae', 'estimation-practice', 90, 'AE Ch3/L4｜估计与对应练习', '过 OLS、系数解释、预测、OVB、共线性。做 Take-Home Q1(a)(b)、Q2(a)–(d)、Q3(c)。'),
     ],
   };
-  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision, studyUpdate, followupStudyUpdate };
+  // The Dec 13 study session ended after midnight. This plan starts on the next library day.
+  const libraryDate = dateOf(14);
+  const libraryTask = (courseId, suffix, minutes, title, detail, skipIfPresent) => ({
+    id: [libraryDate, courseId, suffix].join('-'), date: libraryDate, courseId, title, detail, minutes, skipIfPresent,
+  });
+  const dec14StudyUpdate = {
+    date: libraryDate,
+    dayNotes: {
+      [libraryDate]: '先用进馆后的整块时间做 AE。日语第 15 课拆三项，CT 先回默专名。FM 按讲做笔记和练习，MIS 案例有余量再做。',
+      [dateOf(15)]: 'AE 接 Ch7–8 和序列相关。日语接第 16 课，CT 接合同 List 1，FM 从 L4 往下做。',
+    },
+    carries: [
+      { from: dateOf(20), to: libraryDate, courseId: 'ct', title: 'Proper Name 1-87 中文默写' },
+    ],
+    changes: {
+      [dateOf(11) + '-ae']: {
+        title: 'AE Ch6/L6｜函数形式、交互与预测',
+        detail: '过调整后 R²、二次项、交互项、均值与个体预测。分别口述系数解释和使用条件。',
+        minutes: 35,
+      },
+      [dateOf(13) + '-ae']: {
+        ...move(15, 55, 'Ch7 复习基准组、交互和 Chow。Ch8 对照 BP、White、稳健标准误和 WLS。各做一个本学期代表小问。'),
+        title: 'AE Ch7–8｜虚拟变量与异方差',
+      },
+      [dateOf(13) + '-fm-lecture-1']: {
+        ...move(14, 20, '按讲义整理市场角色、多空、对冲和套利。每个核心概念留一个例子。'),
+        title: 'FM Lecture 1｜笔记整理',
+      },
+      [dateOf(13) + '-fm-lecture-2-practice']: {
+        ...move(14, 60, '独立算 Q1–3，再过 Q4–6 的首式。画现金流时间线，用 BA II Plus 核对。'),
+        title: 'FM Lecture 2｜课程练习 Q1–6',
+      },
+      [dateOf(11) + '-fm']: move(14, 35, '优先做 3.1、3.3(a)。核对 3.2 首式、半年期数及 YTM 与平价利率。'),
+      [dateOf(11) + '-fm-ba2']: move(14, 25, '优先做 3.4 的 FRA 代表小问，回看 3.5 的现金流时点和折现。'),
+      [dateOf(13) + '-fm-ba2']: move(14, 35, '做 3.6(a) 和 3.7 的代表小问。写出 Bootstrap 首式及久期估算步骤。'),
+      [dateOf(13) + '-fm']: move(15, 50, '做 4.2 或 4.7 的代表小问，区分远期价格与合约价值。'),
+      [dateOf(14) + '-fm']: { minutes: 75 },
+      [dateOf(15) + '-fm']: { minutes: 45 },
+      [dateOf(14) + '-jp']: {
+        title: '日语第 15 课｜整合练习与批改',
+        detail: '完成《第15课整合练习》，逐题批改并标出错项。',
+        minutes: 105,
+      },
+      [dateOf(14) + '-ct']: {
+        ...move(15, 65, '复习 Lecture 5–7，做一个翻译策略译例。背、默、改合同 List 1 第 11–20 项。'),
+        title: 'CT Lecture 5–7｜策略、广告与合同 List 1',
+      },
+      [dateOf(15) + '-ct']: null,
+      [dateOf(13) + '-mis']: {
+        title: '有余量再做｜MIS Ch4 伦理 Mini Case',
+        detail: '看「忠诚客户差别定价」。按问题、题干证据、伦理或隐私原则、建议写一小问。',
+        minutes: 25,
+      },
+    },
+    additions: [
+      libraryTask('ae', 'ch3-current-practice', 60, 'AE Ch3/L4｜估计与本学期练习', '用 Lec04 题集的 2026–27 assignment practice。先回测已做题，补 Q1(e)、Q2(e)、Q3(a)(4)–(6)、Q4(a) 的未完成小问。'),
+      libraryTask('ae', 'ch4-current-practice', 75, 'AE Ch4/L5｜推断与本学期练习', '用 Lec05 题集的 2026–27 assignment practice。做 Q1(c)、Q3(a)(1)–(3)、Q3(b)、Q4(d)，核对统计量和自由度。'),
+      libraryTask('ct', 'proper-cn', 60, 'Proper Name 1-87 中文默写', '看英文写中文，按部门、职位、地址分组写全 87 项。', 'Proper Name 1-87 中文默写'),
+      libraryTask('ct', 'proper-mark', 20, 'Proper Name｜中文批改与重默', '对照双语原表逐项批改，重默错项。'),
+      libraryTask('ct', 'contract-start', 25, '合同 List 1｜第 1–10 项', '背高频合同表达前 10 项，闭卷默写并批改。'),
+      libraryTask('fm', 'lecture-2-notes', 30, 'FM Lecture 2｜笔记整理', '整理 PV、FV、年金、永续年金和 EAR。注明现金流时点和 BA II Plus 对应功能。'),
+      libraryTask('fm', 'lecture-3-notes', 35, 'FM Lecture 3｜笔记整理', '整理连续复利、零息率、YTM、平价利率、FRA、Bootstrap、久期的适用条件。'),
+      libraryTask('jp', 'l15-errors', 20, '日语第 15 课｜错题整理', '按题号写错因和订正，遮住答案重做。'),
+      libraryTask('jp', 'l15-grammar', 20, '日语第 15 课｜语法整理', '把卷里易错的句型、接续和例句写进语法本。'),
+    ],
+  };
+  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision, studyUpdate, followupStudyUpdate, dec14StudyUpdate };
 })();

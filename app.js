@@ -296,6 +296,7 @@ function buildStudyStages() {
   for (const [update, marker] of [
     [plan.studyUpdate, "studyUpdateApplied"],
     [plan.followupStudyUpdate, "followupStudyUpdateApplied"],
+    [plan.dec14StudyUpdate, "dec14StudyUpdateApplied"],
   ]) {
     const id = update?.id ?? update?.date;
     if (!id) continue;
