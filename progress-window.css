@@ -47,6 +47,18 @@
   box-shadow: 0 12px 36px #19375333;
 }
 
+.progress-window[data-presentation="page"][data-positioned] {
+  inset: var(--widget-top) auto auto var(--widget-left);
+}
+
+.progress-window[data-presentation="page"] .progress-window__header {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.progress-window[data-dragging] .progress-window__header { cursor: grabbing; }
+
 html:has(.progress-window-page), body.progress-window-page {
   min-block-size: 100%;
   margin: 0;
@@ -181,6 +193,7 @@ html:has(.progress-window-page), body.progress-window-page {
   gap: 4px 12px;
 }
 .progress-window__course {
+  --widget-accent: var(--progress-window-course, #0666c7);
   display: grid;
   grid-template-columns: 29px minmax(0, 1fr) 32px;
   gap: 4px;
@@ -230,5 +243,8 @@ html:has(.progress-window-page), body.progress-window-page {
     --widget-accent: #85beff;
     --widget-focus: #a8d1ff;
     color-scheme: dark;
+  }
+  .progress-window[data-presentation="window"] .progress-window__course {
+    --widget-accent: color-mix(in srgb, var(--progress-window-course, #85beff) 60%, white);
   }
 }

@@ -1,4 +1,21 @@
 (() => {
+  const placementKey = "study-desk:progress-window-placement";
+  const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+  function readPlacement() {
+    try {
+      return JSON.parse(localStorage.getItem(placementKey)) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  function clampPosition(value, available) {
+    const space = Math.max(0, available);
+    const gutter = Math.min(12, space / 2);
+    return Math.round(Math.max(gutter, Math.min(value, space - gutter)));
+  }
+
   function node(doc, tag, className, text) {
     const element = doc.createElement(tag);
     element.className = className;
@@ -17,8 +34,76 @@
 
   window.createReviewProgressWindow = function ({ readSnapshot, notify }) {
     const browserFloat = window.documentPictureInPicture;
+    const placement = readPlacement();
+    let position = Number.isFinite(placement.x) && Number.isFinite(placement.y) ? placement : null;
+    let preferInPage = placement.inPage === true;
     let active = null;
     let requesting = false;
+
+    function savePlacement() {
+      try {
+        localStorage.setItem(placementKey, JSON.stringify({ ...position, inPage: preferInPage }));
+      } catch {
+        // The position is still available until the page is closed.
+      }
+    }
+
+    function placeInPage(widget, point = position) {
+      if (!point || !widget?.panel.isConnected || widget.window) return;
+      const { width, height } = widget.panel.getBoundingClientRect();
+      const viewport = document.documentElement;
+      const x = clampPosition(point.x, viewport.clientWidth - width);
+      const y = clampPosition(point.y, viewport.clientHeight - height);
+      widget.panel.style.setProperty("--widget-left", x + "px");
+      widget.panel.style.setProperty("--widget-top", y + "px");
+      widget.panel.dataset.positioned = "";
+      return { x, y };
+    }
+
+    window.addEventListener("resize", () => placeInPage(active));
+
+    function rememberPagePosition() {
+      preferInPage = true;
+      savePlacement();
+    }
+
+    function enableDragging(widget) {
+      const { panel, header } = widget;
+      let drag = null;
+      header.addEventListener("pointerdown", event => {
+        if (widget.window || drag || !event.isPrimary || event.button !== 0 || event.target.closest("button")) return;
+        const { left, top } = panel.getBoundingClientRect();
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top, moved: false };
+        header.setPointerCapture(drag.id);
+      });
+      header.addEventListener("pointermove", event => {
+        if (drag?.id !== event.pointerId || widget.window) return;
+        const dx = event.clientX - drag.x;
+        const dy = event.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+        drag.moved = true;
+        panel.dataset.dragging = "";
+        position = placeInPage(widget, { x: drag.left + dx, y: drag.top + dy });
+      });
+      function finishDrag(event) {
+        if (drag?.id !== event.pointerId) return;
+        if (drag.moved) rememberPagePosition();
+        drag = null;
+        delete panel.dataset.dragging;
+      }
+      header.addEventListener("pointerup", finishDrag);
+      header.addEventListener("pointercancel", finishDrag);
+      header.addEventListener("lostpointercapture", finishDrag);
+      header.addEventListener("keydown", event => {
+        const direction = directions[event.key];
+        if (widget.window || event.target !== header || !direction) return;
+        event.preventDefault();
+        const { left, top } = panel.getBoundingClientRect();
+        const step = event.shiftKey ? 40 : 12;
+        position = placeInPage(widget, { x: left + direction[0] * step, y: top + direction[1] * step });
+        rememberPagePosition();
+      });
+    }
 
     function updateTrigger(widget, expanded) {
       if (!widget.trigger) return;
@@ -72,15 +157,30 @@
         row.append(name, bar, part(doc, "span", "course-percent", percent + "%"));
         return row;
       }));
+      placeInPage(active);
     }
 
     function showInPage(widget) {
       widget.window = null;
       widget.panel.dataset.presentation = "page";
       widget.pin.hidden = !browserFloat;
+      widget.pin.textContent = "桌面置顶";
+      widget.header.tabIndex = 0;
+      widget.header.title = "拖动标题栏移动，或用方向键移动";
       document.body.append(widget.panel);
+      placeInPage(widget);
       updateTrigger(widget, true);
       widget.panel.focus({ preventScroll: true });
+    }
+
+    function toggleDesktop() {
+      const widget = active;
+      const formerWindow = widget?.window;
+      if (!formerWindow) return openDesktop();
+      rememberPagePosition();
+      showInPage(widget);
+      formerWindow.close();
+      window.focus();
     }
 
     async function openDesktop() {
@@ -108,10 +208,16 @@
         stylesheet.href = document.querySelector("#progress-window-styles").href;
         doc.head.append(stylesheet);
         widget.window = opened;
-        widget.pin.hidden = true;
+        widget.pin.textContent = "收回网页";
+        widget.header.removeAttribute("tabindex");
+        widget.header.removeAttribute("title");
         widget.panel.dataset.presentation = "window";
         doc.body.append(widget.panel);
         updateTrigger(widget, true);
+        if (preferInPage) {
+          preferInPage = false;
+          savePlacement();
+        }
         opened.addEventListener("pagehide", () => {
           if (active !== widget || widget.window !== opened) return;
           widget.window = null;
@@ -150,7 +256,7 @@
       const controls = part(doc, "div", "controls");
       const pin = part(doc, "button", "pin", "桌面置顶");
       pin.type = "button";
-      pin.addEventListener("click", openDesktop);
+      pin.addEventListener("click", toggleDesktop);
       const dismiss = part(doc, "button", "close", "×");
       dismiss.type = "button";
       dismiss.setAttribute("aria-label", "关闭进度悬浮窗");
@@ -182,11 +288,12 @@
       content.append(summary, upcoming, courses);
       panel.append(header, content);
 
-      active = { trigger, panel, date, count, meter, taskList, empty, courseList, pin };
+      active = { trigger, panel, header, date, count, meter, taskList, empty, courseList, pin };
+      enableDragging(active);
       sync();
       showInPage(active);
-      if (browserFloat) return openDesktop();
-      notify("此浏览器暂不支持桌面置顶，进度窗已在工作台打开。");
+      if (browserFloat && !preferInPage) return openDesktop();
+      if (!browserFloat) notify("此浏览器暂不支持桌面置顶，进度窗已在工作台打开。");
     }
 
     return { toggle, sync };
