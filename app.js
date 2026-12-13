@@ -72,21 +72,10 @@ const seedReference = plan.days.flatMap(day => day.tasks.map(task => ({ ...task,
 const seedById = new Map(seedReference.map(task => [task.id, task]));
 const nextRevision = plan.nextRevision;
 const calculatorRevision = plan.calculatorRevision;
-const studyUpdate = plan.studyUpdate;
-const studyUpdateId = studyUpdate?.id ?? studyUpdate?.date;
-const studyAdditions = (studyUpdate?.additions ?? []).map(({ skipIfPresent, ...task }) => ({
-  task, skipTitles: new Set([skipIfPresent].flat().filter(Boolean)),
-}));
 const dayMap = new Map(plan.days.map(day => [day.date, {
-  ...day, tasks: [], note: studyUpdate?.dayNotes?.[day.date] ?? day.note,
+  ...day, tasks: [],
 }]));
-for (const task of seedReference) {
-  const change = studyUpdate?.changes?.[task.id];
-  if (change === null) continue;
-  const revised = updateStudyTask(task, change);
-  dayMap.get(revised.date)?.tasks.push(revised);
-}
-for (const { task } of studyAdditions) dayMap.get(task.date)?.tasks.push(task);
+const studyStages = buildStudyStages();
 
 function seedTodo(task) {
   return { ...task, id: "todo-" + task.id, referenceId: task.id, done: false };
@@ -297,6 +286,51 @@ function updateStudyTask(task, change) {
   return { ...task, date, title, detail, minutes };
 }
 
+function inStudyScope(task, change, startDate) {
+  return task.date >= startDate || (change?.date != null && change.date >= startDate);
+}
+
+function buildStudyStages() {
+  const stages = [];
+  let stock = seedById;
+  for (const [update, marker] of [
+    [plan.studyUpdate, "studyUpdateApplied"],
+    [plan.followupStudyUpdate, "followupStudyUpdateApplied"],
+  ]) {
+    const id = update?.id ?? update?.date;
+    if (!id) continue;
+    const additions = (update.additions ?? []).map(({ skipIfPresent, ...task }) => ({
+      task, skipTitles: new Set([skipIfPresent].flat().filter(Boolean)),
+    }));
+    stages.push({ ...update, id, marker, additions, previousStock: stock });
+    const nextStock = new Map();
+    for (const task of stock.values()) {
+      const change = update.changes?.[task.id];
+      if (!inStudyScope(task, change, update.date)) nextStock.set(task.id, task);
+      else if (change !== null) nextStock.set(task.id, updateStudyTask(task, change));
+    }
+    for (const { task } of additions) if (!stock.has(task.id)) nextStock.set(task.id, task);
+    stock = nextStock;
+    for (const [date, note] of Object.entries(update.dayNotes ?? {})) {
+      const day = dayMap.get(date);
+      if (day && note != null) day.note = note;
+    }
+  }
+  for (const task of stock.values()) dayMap.get(task.date)?.tasks.push(task);
+  return stages;
+}
+
+function matchesStudyStock(item, id, stock, change) {
+  if (!stock) return false;
+  const snapshot = taskSnapshot(item);
+  if (snapshot === taskSnapshot(stock)) return true;
+  if (!change?.matchBaseStock || item.timer || item.done) return false;
+  // An older seed is safe only if the previous revision changed its date alone.
+  const original = seedById.get(id);
+  return Boolean(original && snapshot === taskSnapshot(original)
+    && taskSnapshot({ ...original, date: stock.date }) === taskSnapshot(stock));
+}
+
 function canReviseTimerTask(task, revised, change) {
   if (!task.timer) return true;
   if (task.timer.startedAt != null || task.timer.completedAt != null || task.minutes !== revised.minutes) return false;
@@ -304,8 +338,8 @@ function canReviseTimerTask(task, revised, change) {
     || (change.preserveTimedScope === true && task.date !== revised.date);
 }
 
-function updateStudyList(items, isTodo) {
-  const { date: startDate, changes = {}, carries = [] } = studyUpdate;
+function updateStudyList(items, isTodo, stage) {
+  const { date: startDate, changes = {}, carries = [], additions, previousStock } = stage;
   const referenceId = item => isTodo ? item.referenceId : item.id;
   const updated = [];
   for (const item of items) {
@@ -319,10 +353,8 @@ function updateStudyList(items, isTodo) {
     }
     const id = referenceId(item);
     const change = changes[id];
-    const stock = seedById.get(id);
-    const isExactStock = stock && taskSnapshot(item) === taskSnapshot(stock);
-    const isInScope = item.date >= startDate || (change?.date && change.date >= startDate);
-    if (!isInScope || !isExactStock || item.done || !Object.hasOwn(changes, id)) {
+    if (item.done || !Object.hasOwn(changes, id) || !inStudyScope(item, change, startDate)
+        || !matchesStudyStock(item, id, previousStock.get(id), change)) {
       updated.push(item);
       continue;
     }
@@ -336,7 +368,7 @@ function updateStudyList(items, isTodo) {
 
   const existingIds = new Set(items.map(referenceId));
   const existingTitles = new Set(updated.map(item => item.title));
-  for (const { task, skipTitles } of studyAdditions) {
+  for (const { task, skipTitles } of additions) {
     if (existingIds.has(task.id) || [...skipTitles].some(title => existingTitles.has(title))) continue;
     updated.push(isTodo ? seedTodo(task) : { ...task });
     existingTitles.add(task.title);
@@ -346,13 +378,15 @@ function updateStudyList(items, isTodo) {
 }
 
 function applyStudyUpdate(value) {
-  if (!studyUpdateId || value.studyUpdateApplied === studyUpdateId) return value;
-  return {
-    ...value,
-    tasks: updateStudyList(value.tasks, true),
-    suggestions: updateStudyList(value.suggestions, false),
-    studyUpdateApplied: studyUpdateId,
-  };
+  return studyStages.reduce((previous, stage) => {
+    if (previous[stage.marker] === stage.id) return previous;
+    return {
+      ...previous,
+      tasks: updateStudyList(previous.tasks, true, stage),
+      suggestions: updateStudyList(previous.suggestions, false, stage),
+      [stage.marker]: stage.id,
+    };
+  }, value);
 }
 
 function readState() {

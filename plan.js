@@ -440,5 +440,87 @@
       },
     ],
   };
-  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision, studyUpdate };
+  const followupDate = dateOf(13);
+  const todayTask = (courseId, suffix, minutes, title, detail, skipIfPresent) => ({
+    id: [followupDate, courseId, suffix].join('-'), date: followupDate, courseId, title, detail, minutes, skipIfPresent,
+  });
+  const followupStudyUpdate = {
+    date: followupDate,
+    dayNotes: {
+      [followupDate]: '日语做到第 14 课收尾。CT 做完全表和 Lecture 1–4。AE、FM 每类题都写出起手式和依据。',
+      [dateOf(14)]: 'AE 函数形式、虚拟变量和异方差。FM 接 L4。日语第 15 课，CT 接合同词表，MIS 整理首轮案例页。',
+      [dateOf(15)]: '日语到第 16 课，AE 补序列相关。BRM 熟读 Ch3–5、8–10。',
+    },
+    changes: {
+      [dateOf(13) + '-jp']: null,
+      [dateOf(13) + '-ct']: null,
+      [dateOf(13) + '-mis']: { date: dateOf(14) },
+      [dateOf(11) + '-fm']: {
+        title: 'FM L3｜利率与债券 3.1–3.3',
+        detail: '做复利换算、债券现值、YTM 和平价利率。核对利率口径、半年期数和现金流。',
+        minutes: 65,
+      },
+      [dateOf(11) + '-fm-ba2']: {
+        title: 'FM L3｜远期利率与 FRA 3.4–3.5',
+        detail: '画起止时点，判断固定端收付和折现。用 BA II Plus 验算。',
+      },
+      [dateOf(13) + '-fm-ba2']: {
+        ...move(13, 45, '做 3.6 Bootstrap、3.7 久期。说清每笔现金流的折现率和久期估算。'),
+        title: 'FM L3｜Bootstrap 与久期 3.6–3.7',
+      },
+      [dateOf(13) + '-ae-inference']: {
+        detail: 'Q1(c) 单尾 t、Final Review Q14 置信区间、Q4(d) 单约束换参、Q3(b) 联合 F。各写统计量、自由度及结论。',
+        minutes: 95,
+      },
+      [dateOf(11) + '-brm']: { date: dateOf(15) },
+      [dateOf(14) + '-brm']: {
+        ...move(15, 30, '熟读实验设计、调查误差和测量误差。按 Revision List 的 LO 备答。'),
+        title: 'BRM Ch8–10 熟读',
+      },
+      [dateOf(15) + '-brm']: {
+        ...move(18, 35, '熟读 Ch11 老师原题及 Ch13 数据编辑答题卡，复述关键词。'),
+        title: 'BRM Ch11、13 原题与答题卡',
+      },
+      [dateOf(14) + '-jp']: {
+        title: '日语第 15 课｜词汇、句型与专项',
+        detail: '过第 15 课词句，做て形 30 题、助词第 65–96 空、听力 1 组，整组批改。',
+      },
+      [dateOf(15) + '-jp']: {
+        title: '日语第 16 课｜句型、阅读与翻译',
+        detail: '回测第 16 课错词和句型。互写 20 题、双向翻译各 2 句、阅读 1 篇、听力 1 组。',
+      },
+      [dateOf(16) + '-jp']: {
+        title: '日语第 9–16 课｜错题与作文',
+        detail: '回测错词与错题，做助词第 97–132 空、听力 1 组，默写《我的朋友》。',
+      },
+      [dateOf(17) + '-jp']: {
+        title: '日语第 9–16 课｜二轮专项',
+        detail: '混练て形 30 题、时间日期 25 题、助词 30 空和听力 1 组。回测第 9、16 课易错项。',
+      },
+      [dateOf(14) + '-ct']: {
+        title: 'CT Lecture 5｜翻译策略与合同 List 1',
+        detail: '复习 Lecture 5，写 3 个策略译例。背合同 List 1 第 11–29 项，重默专名错项。',
+      },
+      [dateOf(15) + '-ct']: {
+        detail: '译广告片段 1 段、企业沟通 2 句。背合同 List 1 第 30–38 项，回测专名错项。',
+      },
+    },
+    additions: [
+      todayTask('jp', 'l13-practice', 65, '第 13 课整合练习', '做完《第13课整合练习》，逐题批改。', '第 13 课整合练习'),
+      todayTask('jp', 'l13-errors', 20, '日语｜第 13 课错题整理', '按题号订正，写错因并重做。', '日语｜第 13 课错题整理'),
+      todayTask('jp', 'l13-grammar', 20, '日语｜第 13 课语法整理', '把量词、频率、时长及目的句型的错项写进语法本。', '日语｜第 13 课语法整理'),
+      todayTask('jp', 'l14-vocab', 25, '日语｜第 14 课单词与句型', '回默第 13 课错词及第 14 课词表。'),
+      todayTask('jp', 'l14-practice', 75, '第 14 课整合练习', '做完《第14课整合练习》，逐题批改。', '第 14 课整合练习'),
+      todayTask('jp', 'l14-errors', 20, '日语｜第 14 课错题整理', '按题号订正，写错因并重做。', '日语｜第 14 课错题整理'),
+      todayTask('jp', 'l14-grammar', 20, '日语｜第 14 课语法整理', '整理て形、～てください、～てから及「を」的用法。', '日语｜第 14 课语法整理'),
+      todayTask('ct', 'proper-departments', 40, 'Proper Name 1–35｜部门', '背完，闭卷默写，逐条批改。'),
+      todayTask('ct', 'proper-positions', 45, 'Proper Name 36–73｜职位', '背完，闭卷默写，逐条批改。'),
+      todayTask('ct', 'proper-addresses', 25, 'Proper Name 74–87｜地址', '背完，闭卷默写，逐条批改。回默三组错项。'),
+      todayTask('ct', 'lecture-1-4', 50, 'CT Lecture 1–4｜课件复习', 'L1–2 回顾导入与翻译策略，L3 回测五级语体，L4 复习译前准备与术语查证。'),
+      todayTask('fm', 'lecture-1', 25, 'FM L1｜基础概念', '复习多空、对冲和套利，各口述一个例子。'),
+      todayTask('fm', 'lecture-2-practice', 90, 'FM L2｜现金流与练习 Q1–6', '画时间线。动笔做 Q1–3，逐题看懂 Q4–6 并遮住解答写首式。用 BA II Plus 核对。'),
+      todayTask('ae', 'estimation-practice', 90, 'AE Ch3/L4｜估计与对应练习', '过 OLS、系数解释、预测、OVB、共线性。做 Take-Home Q1(a)(b)、Q2(a)–(d)、Q3(c)。'),
+    ],
+  };
+  window.REVIEW_PLAN = { courses, exams, days, revision, previousDetails, nextRevision, calculatorRevision, studyUpdate, followupStudyUpdate };
 })();
