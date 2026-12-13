@@ -2,6 +2,44 @@
   const timers = window.REVIEW_TIMER;
   const browserFloat = window.documentPictureInPicture;
 
+  function installWindowStyles(opened) {
+    const source = document.querySelector("#focus-clock-styles");
+    const doc = opened.document;
+    let rules;
+    try {
+      rules = source.sheet?.cssRules;
+    } catch {
+      // A stylesheet loaded from a local file may not expose its rules.
+    }
+    if (rules?.length) {
+      const style = doc.createElement("style");
+      style.textContent = Array.from(rules, rule => rule.cssText).join("\n");
+      doc.head.append(style);
+      if (style.sheet) return;
+      style.remove();
+    }
+
+    // Keep the panel in the page until the fallback stylesheet is ready.
+    return new Promise((resolve, reject) => {
+      const link = doc.createElement("link");
+      function finish(error) {
+        opened.clearTimeout(timeout);
+        opened.removeEventListener("pagehide", cancel);
+        if (error) reject(error);
+        else resolve();
+      }
+      const cancel = () => finish(new Error("计时器窗口已关闭"));
+      const fail = () => finish(new Error("计时器样式加载失败"));
+      const timeout = opened.setTimeout(fail, 2500);
+      opened.addEventListener("pagehide", cancel, { once: true });
+      link.addEventListener("load", () => finish(), { once: true });
+      link.addEventListener("error", fail, { once: true });
+      link.rel = "stylesheet";
+      link.href = source.href;
+      doc.head.append(link);
+    });
+  }
+
   window.createReviewFocusClock = function ({
     element, button, icon, findTask, toggleTask, completeTask, restoreFocus, formatCompletion, notify, maxTimers = 3,
   }) {
@@ -71,12 +109,11 @@
         const doc = opened.document;
         doc.title = "专注计时";
         doc.documentElement.lang = document.documentElement.lang;
-        doc.documentElement.style.background = "#14171d";
-        doc.body.classList.add("focus-clock-window");
-        const link = doc.createElement("link");
-        link.rel = "stylesheet";
-        link.href = document.querySelector("#focus-clock-styles").href;
-        doc.head.append(link);
+        await installWindowStyles(opened);
+        if (session !== current || opened.closed) {
+          if (!opened.closed) opened.close();
+          return;
+        }
         floating = opened;
         current.panel.dataset.presentation = "window";
         doc.body.append(current.panel);
